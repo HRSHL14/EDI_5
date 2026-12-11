@@ -669,6 +669,8 @@ let REAL_MODEL_DATA = null;
 let REAL_WHATIF_DATA = null;
 let REAL_METRICS_DATA = null;
 let REAL_TREND_DATA = null;
+let REAL_RAINFALL_METRICS = null;
+let REAL_SEASONAL_METRICS = null;
 
 async function fetchJsonWithFallbacks(filename) {
   const paths = [
@@ -747,11 +749,13 @@ async function fetchLiveOpenMeteoToday(lat = 22.5, lon = 79.0) {
 
 async function loadRealModelData() {
   try {
-    const [pred, whatif, metrics, trends, live] = await Promise.all([
+    const [pred, whatif, metrics, trends, rainMetrics, seasonalMetrics, live] = await Promise.all([
       fetchJsonWithFallbacks('sample_prediction.json'),
       fetchJsonWithFallbacks('whatif_precomputed.json'),
       fetchJsonWithFallbacks('model_metrics_v2.json'),
       fetchJsonWithFallbacks('trend_summary.json'),
+      fetchJsonWithFallbacks('rainfall_metrics.json'),
+      fetchJsonWithFallbacks('seasonal_metrics.json'),
       fetchLiveOpenMeteoToday(22.5, 79.0)
     ]);
 
@@ -798,6 +802,14 @@ async function loadRealModelData() {
 
     if (trends) {
       REAL_TREND_DATA = trends;
+    }
+
+    if (rainMetrics) {
+      REAL_RAINFALL_METRICS = rainMetrics;
+    }
+
+    if (seasonalMetrics) {
+      REAL_SEASONAL_METRICS = seasonalMetrics;
     }
   } catch (err) {
     console.warn("Could not load real model JSON artifacts, using default data payload.", err);
