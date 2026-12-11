@@ -9,22 +9,22 @@ let lstmChart    = null;
 
 // ── CHART DEFAULTS ──
 const CHART_DEFAULTS = {
-  animation: { duration: 800, easing: "easeInOutQuart" },
+  animation: false,
   plugins: {
     legend: {
       labels: {
-        color:    "#8ba3c7",
+        color:    "#475569",
         font:     { family: "Inter", size: 11 },
         boxWidth: 10,
         padding:  16
       }
     },
     tooltip: {
-      backgroundColor: "#111c35",
-      borderColor:     "rgba(0,212,255,0.25)",
+      backgroundColor: "#ffffff",
+      borderColor:     "#cbd5e1",
       borderWidth:     1,
-      titleColor:      "#00d4ff",
-      bodyColor:       "#e8f4ff",
+      titleColor:      "#0284c7",
+      bodyColor:       "#0f172a",
       padding:         10,
       cornerRadius:    8,
       displayColors:   true
@@ -32,15 +32,28 @@ const CHART_DEFAULTS = {
   },
   scales: {
     x: {
-      ticks: { color: "#8ba3c7", font: { size: 10 } },
-      grid:  { color: "rgba(0,212,255,0.05)", drawBorder: false }
+      ticks: { color: "#64748b", font: { size: 10 } },
+      grid:  { color: "rgba(148,163,184,0.18)", drawBorder: false }
     },
     y: {
-      ticks: { color: "#8ba3c7", font: { size: 10 } },
-      grid:  { color: "rgba(0,212,255,0.05)", drawBorder: false }
+      ticks: { color: "#64748b", font: { size: 10 } },
+      grid:  { color: "rgba(148,163,184,0.18)", drawBorder: false }
     }
   }
 };
+
+// ── TEMPERATURE Y-AXIS SCALE HELPER ──
+function computeTempYBounds(maxData, minData) {
+  const vals = [...(maxData || []), ...(minData || [])].filter(v => typeof v === "number" && !isNaN(v));
+  if (vals.length === 0) return { min: 0, max: 50 };
+  const rawMin = Math.min(...vals);
+  const rawMax = Math.max(...vals);
+  const pad = Math.max(2, Math.round((rawMax - rawMin) * 0.15));
+  return {
+    min: Math.floor((rawMin - pad) / 2) * 2,
+    max: Math.ceil((rawMax + pad) / 2) * 2
+  };
+}
 
 // ── TEMPERATURE TREND CHART ──
 function initTempChart() {
@@ -50,6 +63,7 @@ function initTempChart() {
   const labels  = FORECAST_7DAY.map(d => d.date);
   const maxData = FORECAST_7DAY.map(d => d.max_temp);
   const minData = FORECAST_7DAY.map(d => d.min_temp);
+  const yBounds = computeTempYBounds(maxData, minData);
 
   tempChart = new Chart(ctx, {
     type: "line",
@@ -59,25 +73,25 @@ function initTempChart() {
         {
           label:           "Max Temp (°C)",
           data:            maxData,
-          borderColor:     "#ff6b6b",
-          backgroundColor: "rgba(255,107,107,0.12)",
-          pointBackgroundColor: "#ff6b6b",
+          borderColor:     "#ef4444",
+          backgroundColor: "rgba(239,68,68,0.10)",
+          pointBackgroundColor: "#ef4444",
           pointRadius:     4,
-          pointHoverRadius:7,
+          pointHoverRadius:6,
           borderWidth:     2.5,
-          tension:         0.4,
+          tension:         0.35,
           fill:            true
         },
         {
           label:           "Min Temp (°C)",
           data:            minData,
-          borderColor:     "#4dc3ff",
-          backgroundColor: "rgba(77,195,255,0.08)",
-          pointBackgroundColor: "#4dc3ff",
+          borderColor:     "#0284c7",
+          backgroundColor: "rgba(2,132,199,0.08)",
+          pointBackgroundColor: "#0284c7",
           pointRadius:     4,
-          pointHoverRadius:7,
+          pointHoverRadius:6,
           borderWidth:     2,
-          tension:         0.4,
+          tension:         0.35,
           fill:            true
         }
       ]
@@ -90,8 +104,13 @@ function initTempChart() {
         ...CHART_DEFAULTS.scales,
         y: {
           ...CHART_DEFAULTS.scales.y,
-          min:   15,
-          title: { display: true, text: "Temperature (°C)", color: "#4a6080", font: { size: 10 } }
+          min:   yBounds.min,
+          max:   yBounds.max,
+          ticks: {
+            ...CHART_DEFAULTS.scales.y.ticks,
+            stepSize: Math.max(2, Math.ceil((yBounds.max - yBounds.min) / 6 / 2) * 2)
+          },
+          title: { display: true, text: "Temperature (°C)", color: "#475569", font: { size: 10 } }
         }
       }
     }
@@ -106,13 +125,9 @@ function initRainfallChart() {
   const labels   = FORECAST_7DAY.map(d => d.date);
   const rainData = FORECAST_7DAY.map(d => d.rainfall);
 
-  // Color bars by intensity
+  // Color bars with single primary color shade
   const barColors = rainData.map(v =>
-    v === 0          ? "rgba(74,96,128,0.4)" :
-    v < 10           ? "rgba(0,229,204,0.5)" :
-    v < 40           ? "rgba(0,212,255,0.65)":
-    v < 80           ? "rgba(59,130,246,0.75)":
-                       "rgba(124,58,237,0.85)"
+    v === 0 ? "rgba(148, 163, 184, 0.4)" : "#0284c7"
   );
 
   rainfallChart = new Chart(ctx, {
@@ -123,7 +138,7 @@ function initRainfallChart() {
         label:           "Rainfall (mm)",
         data:            rainData,
         backgroundColor: barColors,
-        borderColor:     rainData.map(v => v > 0 ? "#00d4ff" : "transparent"),
+        borderColor:     rainData.map(v => v > 0 ? "#0284c7" : "transparent"),
         borderWidth:     1,
         borderRadius:    4,
         borderSkipped:   false
@@ -169,9 +184,9 @@ function initLSTMChart() {
         {
           label:            "LSTM Predicted",
           data:             predicted,
-          borderColor:      "#a78bfa",
-          backgroundColor:  "rgba(167,139,250,0.07)",
-          pointBackgroundColor: "#a78bfa",
+          borderColor:      "#64748b",
+          backgroundColor:  "rgba(100, 116, 139, 0.08)",
+          pointBackgroundColor: "#64748b",
           pointRadius:      2,
           pointHoverRadius: 5,
           borderWidth:      2,
@@ -182,9 +197,9 @@ function initLSTMChart() {
         {
           label:            "Observed",
           data:             actual,
-          borderColor:      "#00d4ff",
+          borderColor:      "#0284c7",
           backgroundColor:  "transparent",
-          pointBackgroundColor: "#00d4ff",
+          pointBackgroundColor: "#0284c7",
           pointRadius:      2,
           pointHoverRadius: 5,
           borderWidth:      2,
@@ -254,11 +269,31 @@ function updateChartsForRegion(regionKey) {
   }
 }
 
-function updateTempChartData(maxData, minData) {
+function updateTempChartData(maxData, minData, labels) {
   if (!tempChart) return;
+  const yBounds = computeTempYBounds(maxData, minData);
+  if (Array.isArray(labels) && labels.length > 0) {
+    tempChart.data.labels = labels;
+  }
   tempChart.data.datasets[0].data = maxData;
   tempChart.data.datasets[1].data = minData;
-  tempChart.update("active");
+  tempChart.options.scales.y.min = yBounds.min;
+  tempChart.options.scales.y.max = yBounds.max;
+  tempChart.options.scales.y.ticks.stepSize = Math.max(2, Math.ceil((yBounds.max - yBounds.min) / 6 / 2) * 2);
+  tempChart.update("none");
+}
+
+function updateRainfallChartData(rainData, labels) {
+  if (!rainfallChart) return;
+  if (Array.isArray(labels) && labels.length > 0) {
+    rainfallChart.data.labels = labels;
+  }
+  rainfallChart.data.datasets[0].data = rainData;
+  rainfallChart.data.datasets[0].backgroundColor = rainData.map(v =>
+    v === 0 ? "rgba(148, 163, 184, 0.4)" : "#0284c7"
+  );
+  rainfallChart.data.datasets[0].borderColor = rainData.map(v => v > 0 ? "#0284c7" : "transparent");
+  rainfallChart.update("none");
 }
 
 function initAllCharts() {

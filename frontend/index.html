@@ -4,9 +4,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ISRO RIT | Multi-Page Climate Intelligence Dashboard</title>
+  <title>Climate Digital Twin | Multi-Page Climate Intelligence Dashboard</title>
   <meta name="description"
-    content="AI-Powered Digital Twin of India's Climate — real-time monitoring, short-term prediction, what-if scenario analysis, alerts and reports using ISRO & IMD national datasets." />
+    content="AI-Powered Digital Twin of India's Climate — real-time monitoring, short-term prediction, what-if scenario analysis, alerts and reports using national meteorological datasets." />
 
   <!-- Fonts -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -28,18 +28,7 @@
 </head>
 
 <body>
-  <!-- ══════════ AMBIENT SCREEN-EDGE WEATHER FX CANVASES & FLAME VIDEO ══════════ -->
-  <canvas id="ambient-canvas-left" class="ambient-canvas"></canvas>
-  <canvas id="ambient-canvas-right" class="ambient-canvas"></canvas>
-
-  <div id="ambient-flame-left" class="ambient-flame-container left">
-    <video class="ambient-flame-video" src="Flames.mp4" autoplay loop muted playsinline></video>
-  </div>
-  <div id="ambient-flame-right" class="ambient-flame-container right">
-    <video class="ambient-flame-video" src="Flames.mp4" autoplay loop muted playsinline></video>
-  </div>
-
-  <audio id="ambient-thunder-audio" src="Thunderstorm.mp3" loop preload="auto"></audio>
+  <!-- ══════════ AMBIENT FX DISABLED PER USER REQUEST ══════════ -->
 
   <!-- ══════════ TOP NAV ══════════ -->
   <nav class="topnav" id="topnav">
@@ -47,20 +36,14 @@
       <div class="nav-logo">
         <div class="logo-icon">
           <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
-            <circle cx="14" cy="14" r="12" stroke="url(#logoGrad)" stroke-width="2" />
-            <path d="M7 14 Q14 7 21 14 Q14 21 7 14Z" fill="url(#logoGrad)" opacity="0.8" />
-            <circle cx="14" cy="14" r="3" fill="#00d4ff" />
-            <defs>
-              <linearGradient id="logoGrad" x1="0" y1="0" x2="28" y2="28">
-                <stop offset="0%" stop-color="#00d4ff" />
-                <stop offset="100%" stop-color="#7c3aed" />
-              </linearGradient>
-            </defs>
+            <circle cx="14" cy="14" r="12" stroke="#0f172a" stroke-width="2" />
+            <path d="M7 14 Q14 7 21 14 Q14 21 7 14Z" fill="#0284c7" opacity="0.9" />
+            <circle cx="14" cy="14" r="3" fill="#0f172a" />
           </svg>
         </div>
         <div>
-          <span class="logo-title">RIT <span class="logo-badge">INDIA</span></span>
-          <span class="logo-sub">ISRO · IMD · AI-Powered Digital Twin</span>
+          <span class="logo-title">Climate Digital Twin <span class="logo-badge">INDIA</span></span>
+          <span class="logo-sub">High-Resolution AI Climate Intelligence</span>
         </div>
       </div>
     </div>
@@ -84,12 +67,12 @@
           <i data-lucide="flask-conical" size="14"></i>
           What-If
         </button>
-        <button class="nav-link" data-page="alerts" id="navlink-alerts">
+        <button class="nav-link" data-page="alerts" id="navlink-alerts" style="display:none">
           <i data-lucide="triangle-alert" size="14"></i>
           Alerts
           <span class="nav-link-badge" id="nav-alerts-badge">5</span>
         </button>
-        <button class="nav-link" data-page="reports" id="navlink-reports">
+        <button class="nav-link" data-page="reports" id="navlink-reports" style="display:none">
           <i data-lucide="file-bar-chart" size="14"></i>
           Reports
         </button>
@@ -106,14 +89,10 @@
         <span>LIVE · <span id="last-updated">just now</span></span>
       </div>
       <div class="nav-date" id="nav-date">—</div>
-      <button class="nav-btn sound-toggle-btn" id="sound-toggle-btn" title="Toggle Ambient Weather Sound"
-        onclick="toggleAmbientSound()">
-        <i data-lucide="volume-x" size="16"></i>
-      </button>
       <button class="nav-btn" id="btn-refresh" title="Refresh Data">
         <i data-lucide="refresh-cw" size="16"></i>
       </button>
-      <button class="nav-btn" id="btn-alert-toggle" title="Alerts">
+      <button class="nav-btn" id="btn-alert-toggle" title="Alerts" style="display:none">
         <i data-lucide="bell" size="16"></i>
         <span class="badge" id="alert-count">5</span>
       </button>
@@ -171,19 +150,6 @@
                 </button>
               </div>
             </div>
-
-            <div class="hud-section">
-              <label class="hud-label" style="color:#00d4ff;">SATELLITE OVERLAYS</label>
-              <div class="cloud-toggle-wrap" onclick="toggleMapCloudsBtn()" style="display:flex; align-items:center; justify-content:space-between; padding:8px 10px; background:rgba(17,28,53,0.85); border:1.5px solid rgba(0,212,255,0.35); border-radius:8px; cursor:pointer;">
-                <span style="font-size:12px; font-weight:600; color:#e8f4ff; display:flex; align-items:center; gap:6px;">
-                  ☁️ Satellite Clouds
-                </span>
-                <label class="toggle-switch" style="position:relative; display:inline-block; width:36px; height:20px; flex-shrink:0; pointer-events:none;">
-                  <input type="checkbox" id="cloud-toggle-checkbox" checked style="opacity:0; width:0; height:0;">
-                  <span class="toggle-slider"></span>
-                </label>
-              </div>
-            </div>
           </div>
 
           <!-- HUD: Legend -->
@@ -195,34 +161,6 @@
                 <span id="legend-min">28°C</span>
                 <span id="legend-mid">37°C</span>
                 <span id="legend-max">47°C</span>
-              </div>
-            </div>
-          </div>
-
-          <!-- HUD: Engines & Sources -->
-          <div class="map-hud map-hud-engines">
-            <div class="hud-section" style="margin-bottom:8px">
-              <label class="hud-label">DATA SOURCES</label>
-              <div class="source-badges mini">
-                <span class="source-badge isro">ISRO · INSAT</span>
-                <span class="source-badge imd">IMD Grid</span>
-              </div>
-            </div>
-            <div class="hud-section">
-              <label class="hud-label">AI MODELS ACTIVE</label>
-              <div class="model-list mini">
-                <div class="model-item">
-                  <div class="model-status ok"></div>
-                  <span class="model-name">LightGBM</span>
-                </div>
-                <div class="model-item">
-                  <div class="model-status ok"></div>
-                  <span class="model-name">XGBoost 2S</span>
-                </div>
-                <div class="model-item">
-                  <div class="model-status ok"></div>
-                  <span class="model-name">LSTM Net</span>
-                </div>
               </div>
             </div>
           </div>
@@ -272,7 +210,6 @@
             <div class="kpi-body">
               <div class="kpi-label">MAX TEMPERATURE</div>
               <div class="kpi-value" id="kpi-max-val">—</div>
-              <div class="kpi-meta" id="kpi-max-meta">Predicting…</div>
             </div>
             <div class="kpi-trend" id="kpi-max-trend"></div>
           </div>
@@ -284,7 +221,6 @@
             <div class="kpi-body">
               <div class="kpi-label">MIN TEMPERATURE</div>
               <div class="kpi-value" id="kpi-min-val">—</div>
-              <div class="kpi-meta" id="kpi-min-meta">Predicting…</div>
             </div>
             <div class="kpi-trend" id="kpi-min-trend"></div>
           </div>
@@ -296,7 +232,6 @@
             <div class="kpi-body">
               <div class="kpi-label">RAINFALL (24H)</div>
               <div class="kpi-value" id="kpi-rain-val">—</div>
-              <div class="kpi-meta" id="kpi-rain-meta">Predicting…</div>
             </div>
             <div class="kpi-trend" id="kpi-rain-trend"></div>
           </div>
@@ -308,7 +243,6 @@
             <div class="kpi-body">
               <div class="kpi-label">HUMIDITY INDEX</div>
               <div class="kpi-value" id="kpi-hum-val">—</div>
-              <div class="kpi-meta" id="kpi-hum-meta">Derived metric</div>
             </div>
             <div class="kpi-trend" id="kpi-hum-trend"></div>
           </div>
@@ -340,14 +274,17 @@
         <!-- Historical Timeline -->
         <section class="timeline-section glass-card" id="timeline-section">
           <div class="timeline-header">
-            <span class="panel-title"><i data-lucide="clock" size="16"></i> Historical Timeline (1951 – 2025)</span>
-            <span class="timeline-year" id="timeline-year">2024</span>
+            <span class="panel-title"><i data-lucide="clock" size="16"></i> Climate Timeline (1951 – 2051)</span>
+            <div style="display:flex; align-items:center; gap:8px;">
+              <span class="model-tag" id="timeline-source-badge">ERA5 Historical</span>
+              <span class="timeline-year" id="timeline-year">2024</span>
+            </div>
           </div>
           <div class="timeline-body">
-            <input type="range" class="timeline-slider" id="timeline-slider" min="1951" max="2025" step="1"
+            <input type="range" class="timeline-slider" id="timeline-slider" min="1951" max="2051" step="1"
               value="2024" />
             <div class="timeline-labels">
-              <span>1951</span><span>1965</span><span>1980</span><span>1995</span><span>2010</span><span>2025</span>
+              <span>1951</span><span>1970</span><span>1990</span><span>2010</span><span>2025</span><span>2051</span>
             </div>
           </div>
           <div class="timeline-stats" id="timeline-stats">
@@ -557,201 +494,6 @@
                 </div>
                 <div class="driver-value" id="prediction-poll-val">—</div>
                 <div class="driver-meta">Avg Ambient PM2.5/AQI</div>
-              </div>
-            </div>
-
-          </div>
-        </div>
-
-        <!-- Climate Solutions Matrix Card -->
-        <div class="glass-card panel-card" style="margin-bottom: 20px;" id="prediction-solutions-card">
-          <div class="panel-header">
-            <span class="panel-title"><i data-lucide="shield-check" size="16"></i> Climate Solutions & Mitigation
-              Matrix</span>
-            <span class="model-tag" id="solutions-active-count">0 Solutions Active</span>
-          </div>
-          <div class="solutions-layout-wrap">
-
-            <div class="solutions-grid-col">
-              <span class="sub-section-title">Select Climate Actions to Implement:</span>
-              <div class="solutions-options-grid">
-
-                <div class="solution-checkbox-item" data-sol="trees">
-                  <input type="checkbox" id="sol-trees" />
-                  <label for="sol-trees">
-                    <span class="sol-emoji">🌳</span>
-                    <div class="sol-text">
-                      <span class="sol-name">Tree Plantation</span>
-                      <span class="sol-sub">Planting saplings globally</span>
-                    </div>
-                  </label>
-                </div>
-
-                <div class="solution-checkbox-item" data-sol="solar">
-                  <input type="checkbox" id="sol-solar" />
-                  <label for="sol-solar">
-                    <span class="sol-emoji">☀️</span>
-                    <div class="sol-text">
-                      <span class="sol-name">Rooftop Solar</span>
-                      <span class="sol-sub">35% residential solar conversion</span>
-                    </div>
-                  </label>
-                </div>
-
-                <div class="solution-checkbox-item" data-sol="harvesting">
-                  <input type="checkbox" id="sol-harvesting" />
-                  <label for="sol-harvesting">
-                    <span class="sol-emoji">💧</span>
-                    <div class="sol-text">
-                      <span class="sol-name">Rainwater Harvesting</span>
-                      <span class="sol-sub">Groundwater table recharge</span>
-                    </div>
-                  </label>
-                </div>
-
-                <div class="solution-checkbox-item" data-sol="ev">
-                  <input type="checkbox" id="sol-ev" />
-                  <label for="sol-ev">
-                    <span class="sol-emoji">🚗⚡</span>
-                    <div class="sol-text">
-                      <span class="sol-name">EV Adoption</span>
-                      <span class="sol-sub">40% electric fleet switch</span>
-                    </div>
-                  </label>
-                </div>
-
-                <div class="solution-checkbox-item" data-sol="greenroofs">
-                  <input type="checkbox" id="sol-greenroofs" />
-                  <label for="sol-greenroofs">
-                    <span class="sol-emoji">🏢🌿</span>
-                    <div class="sol-text">
-                      <span class="sol-name">Green Roofs</span>
-                      <span class="sol-sub">Vegetated roofs cooling</span>
-                    </div>
-                  </label>
-                </div>
-
-                <div class="solution-checkbox-item" data-sol="plastic">
-                  <input type="checkbox" id="sol-plastic" />
-                  <label for="sol-plastic">
-                    <span class="sol-emoji">♻️</span>
-                    <div class="sol-text">
-                      <span class="sol-name">Plastic Reduction</span>
-                      <span class="sol-sub">12kg reduction per person</span>
-                    </div>
-                  </label>
-                </div>
-
-                <div class="solution-checkbox-item" data-sol="transit">
-                  <input type="checkbox" id="sol-transit" />
-                  <label for="sol-transit">
-                    <span class="sol-emoji">🚌</span>
-                    <div class="sol-text">
-                      <span class="sol-name">Public Transport</span>
-                      <span class="sol-sub">30% higher transit utility</span>
-                    </div>
-                  </label>
-                </div>
-
-                <div class="solution-checkbox-item" data-sol="wetlands">
-                  <input type="checkbox" id="sol-wetlands" />
-                  <label for="sol-wetlands">
-                    <span class="sol-emoji">🌾</span>
-                    <div class="sol-text">
-                      <span class="sol-name">Wetland Restoration</span>
-                      <span class="sol-sub">Protecting degraded marshes</span>
-                    </div>
-                  </label>
-                </div>
-
-                <div class="solution-checkbox-item" data-sol="afforestation">
-                  <input type="checkbox" id="sol-afforestation" />
-                  <label for="sol-afforestation">
-                    <span class="sol-emoji">🌲</span>
-                    <div class="sol-text">
-                      <span class="sol-name">Land Afforestation</span>
-                      <span class="sol-sub">30% barren land to forest</span>
-                    </div>
-                  </label>
-                </div>
-
-                <div class="solution-checkbox-item" data-sol="irrigation">
-                  <input type="checkbox" id="sol-irrigation" />
-                  <label for="sol-irrigation">
-                    <span class="sol-emoji">🚜</span>
-                    <div class="sol-text">
-                      <span class="sol-name">Efficient Irrigation</span>
-                      <span class="sol-sub">1200m³ saved per hectare</span>
-                    </div>
-                  </label>
-                </div>
-
-                <div class="solution-checkbox-item" data-sol="greencover">
-                  <input type="checkbox" id="sol-greencover" />
-                  <label for="sol-greencover">
-                    <span class="sol-emoji">🌳🌳</span>
-                    <div class="sol-text">
-                      <span class="sol-name">Urban Green Cover</span>
-                      <span class="sol-sub">25% urban area greening</span>
-                    </div>
-                  </label>
-                </div>
-
-                <div class="solution-checkbox-item" data-sol="capture">
-                  <input type="checkbox" id="sol-capture" />
-                  <label for="sol-capture">
-                    <span class="sol-emoji">🏭</span>
-                    <div class="sol-text">
-                      <span class="sol-name">Carbon Capture</span>
-                      <span class="sol-sub">22 industrial capture facilities</span>
-                    </div>
-                  </label>
-                </div>
-
-                <div class="solution-checkbox-item" data-sol="mangroves">
-                  <input type="checkbox" id="sol-mangroves" />
-                  <label for="sol-mangroves">
-                    <span class="sol-emoji">🌊</span>
-                    <div class="sol-text">
-                      <span class="sol-name">Mangrove Plantation</span>
-                      <span class="sol-sub">40% suitable coastline planting</span>
-                    </div>
-                  </label>
-                </div>
-
-                <div class="solution-checkbox-item" data-sol="composting">
-                  <input type="checkbox" id="sol-composting" />
-                  <label for="sol-composting">
-                    <span class="sol-emoji">🍂</span>
-                    <div class="sol-text">
-                      <span class="sol-name">Waste Composting</span>
-                      <span class="sol-sub">60% organic waste composted</span>
-                    </div>
-                  </label>
-                </div>
-
-                <div class="solution-checkbox-item" data-sol="coolroof">
-                  <input type="checkbox" id="sol-coolroof" />
-                  <label for="sol-coolroof">
-                    <span class="sol-emoji">🏠</span>
-                    <div class="sol-text">
-                      <span class="sol-name">Cool Roof Initiative</span>
-                      <span class="sol-sub">Reflective cooling coating</span>
-                    </div>
-                  </label>
-                </div>
-
-              </div>
-            </div>
-
-            <div class="solutions-feedback-col">
-              <span class="sub-section-title">Mitigation Impact & Calculations:</span>
-              <div class="feedback-panel-inner" id="prediction-solutions-feedback">
-                <div class="feedback-empty-state">
-                  <i data-lucide="info" size="24"></i>
-                  <p>Select one or more climate solutions to simulate their demographic and environmental offsets on
-                    future trajectories.</p>
-                </div>
               </div>
             </div>
 
@@ -1111,102 +853,11 @@
 
         <div class="page-header-row">
           <div>
-            <h1 class="page-title">About RIT</h1>
-            <p class="page-subtitle">ISRO Hackathon 2025 · AI-Powered Climate Digital Twin</p>
+            <h1 class="page-title">About Climate Digital Twin</h1>
+            <p class="page-subtitle">High-Resolution AI-Powered Climate Digital Twin for India</p>
           </div>
           <div class="page-header-actions">
-            <span class="model-tag" style="font-size:12px;padding:6px 14px">v1.0 · Demo Build</span>
-          </div>
-        </div>
-
-        <!-- Project Overview -->
-        <div class="about-card glass-card">
-          <div class="panel-header">
-            <span class="panel-title"><i data-lucide="globe" size="16"></i> Project Overview</span>
-          </div>
-          <div class="about-body">
-            <div class="about-hero-text">
-              <p class="about-lead">
-                <strong>RIT</strong> is a high-fidelity AI-powered Climate Digital Twin of the Indian
-                subcontinent, developed for the ISRO Hackathon 2026. It integrates satellite remote sensing data from
-                ISRO's INSAT constellation with IMD gridded observations to provide real-time climate monitoring,
-                short-term forecasting, and what-if scenario simulation.
-              </p>
-              <div class="about-objectives">
-                <div class="obj-item">
-                  <div class="obj-icon">🎯</div>
-                  <div>
-                    <div class="obj-title">Purpose</div>
-                    <div class="obj-desc">Create an operational climate intelligence platform for India that bridges
-                      satellite data, AI models, and actionable climate insights for policymakers and disaster
-                      management agencies.</div>
-                  </div>
-                </div>
-                <div class="obj-item">
-                  <div class="obj-icon">🔬</div>
-                  <div>
-                    <div class="obj-title">Digital Twin Concept</div>
-                    <div class="obj-desc">A digital twin is a real-time virtual replica of a physical system. For
-                      climate, this means a continuously updated AI model of India's atmosphere that mirrors actual
-                      conditions and enables "what-if" experimentation without real-world consequences.</div>
-                  </div>
-                </div>
-                <div class="obj-item">
-                  <div class="obj-icon">🚀</div>
-                  <div>
-                    <div class="obj-title">Key Objectives</div>
-                    <div class="obj-desc">7-day temperature & rainfall prediction at 0.25° resolution · Real-time
-                      extreme event detection · Scenario simulation for climate risk assessment · Scalable architecture
-                      for operational deployment.</div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Features -->
-        <div class="about-card glass-card">
-          <div class="panel-header">
-            <span class="panel-title"><i data-lucide="star" size="16"></i> Key Features</span>
-          </div>
-          <div class="features-grid">
-            <div class="feature-item">
-              <div class="feature-icon">🗺️</div>
-              <div class="feature-title">Interactive Climate Map</div>
-              <div class="feature-desc">0.25° resolution Leaflet map with temperature and rainfall layers, animated
-                weather effects, and state-level hover information.</div>
-            </div>
-            <div class="feature-item">
-              <div class="feature-icon">📅</div>
-              <div class="feature-title">7-Day Forecast</div>
-              <div class="feature-desc">Calendar-based forecast view with weather condition icons, city-specific
-                statistics, and interactive date selection.</div>
-            </div>
-            <div class="feature-item">
-              <div class="feature-icon">⚗️</div>
-              <div class="feature-title">What-If Simulation</div>
-              <div class="feature-desc">Scenario engine with real-time sliders for temperature, rainfall, humidity, and
-                CO₂ with projected impact analysis.</div>
-            </div>
-            <div class="feature-item">
-              <div class="feature-icon">🚨</div>
-              <div class="feature-title">Alerts & Warnings</div>
-              <div class="feature-desc">Severity-classified weather alerts with actionable Do's and Don'ts, filterable
-                by status and severity level.</div>
-            </div>
-            <div class="feature-item">
-              <div class="feature-icon">📊</div>
-              <div class="feature-title">Climate Reports</div>
-              <div class="feature-desc">Auto-generated PDF climate reports with AI summaries, weekly trend charts, and
-                per-city analysis.</div>
-            </div>
-            <div class="feature-item">
-              <div class="feature-icon">📈</div>
-              <div class="feature-title">Historical Analysis</div>
-              <div class="feature-desc">25-year historical timeline scrubber showing temperature trends, rainfall
-                anomalies, and extreme event frequencies.</div>
-            </div>
+            <span class="model-tag" style="font-size:12px;padding:6px 14px">v1.0 · Digital Twin Platform</span>
           </div>
         </div>
 
@@ -1266,7 +917,7 @@
                 <div class="tech-item"><span class="tech-bullet green"></span>IMD — Gridded obs. (0.25°×0.25°)</div>
                 <div class="tech-item"><span class="tech-bullet green"></span>INSAT-3D/3DR — Geostationary data</div>
                 <div class="tech-item"><span class="tech-bullet green"></span>MOSDAC — Soil moisture, LST</div>
-                <div class="tech-item"><span class="tech-bullet green"></span>ISRO Bhuvan — DEM, LULC</div>
+                <div class="tech-item"><span class="tech-bullet green"></span>National Geoportal — DEM, LULC</div>
                 <div class="tech-item"><span class="tech-bullet green"></span>ERA5 — Reanalysis climate data</div>
               </div>
             </div>
@@ -1282,7 +933,7 @@
           <div class="arch-flow">
             <div class="arch-col">
               <div class="arch-col-title">DATA INGESTION</div>
-              <div class="arch-node isro-node">🛰️ INSAT-3D/3DR<br><small>Satellite Imagery</small></div>
+              <div class="arch-node sat-node">🛰️ INSAT-3D/3DR<br><small>Satellite Imagery</small></div>
               <div class="arch-node imd-node">🌦️ IMD Grid<br><small>Obs. Network</small></div>
               <div class="arch-node mosdac-node">📡 MOSDAC/SAC<br><small>Land Surface</small></div>
             </div>
@@ -1325,10 +976,10 @@
   <div class="loading-overlay" id="loading-overlay">
     <div class="loading-content">
       <div class="loading-spinner"></div>
-      <div class="loading-title">RIT</div>
+      <div class="loading-title">Climate Digital Twin</div>
       <div class="loading-sub">Initializing AI Models & Loading Climate Data…</div>
       <div class="loading-steps" id="loading-steps">
-        <div class="loading-step active" id="ls-1">Connecting to MOSDAC / IMD endpoints</div>
+        <div class="loading-step active" id="ls-1">Connecting to Satellite / IMD endpoints</div>
         <div class="loading-step" id="ls-2">Loading LightGBM temperature model</div>
         <div class="loading-step" id="ls-3">Loading XGBoost rainfall model</div>
         <div class="loading-step" id="ls-4">Initialising LSTM time-series engine</div>

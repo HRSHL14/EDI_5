@@ -668,6 +668,7 @@ function getCityWeeklyTrend(cityKey) {
 let REAL_MODEL_DATA = null;
 let REAL_WHATIF_DATA = null;
 let REAL_METRICS_DATA = null;
+let REAL_TREND_DATA = null;
 
 async function fetchJsonWithFallbacks(filename) {
   const paths = [
@@ -690,17 +691,73 @@ async function fetchJsonWithFallbacks(filename) {
   return null;
 }
 
+async function fetchLiveOpenMeteoToday(lat = 22.5, lon = 79.0) {
+  try {
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,relative_humidity_2m_max&past_days=1&forecast_days=7&timezone=Asia/Kolkata`;
+    const res = await fetch(url);
+    if (!res || !res.ok) return null;
+    const data = await res.json();
+    if (!data.daily || !data.daily.time || data.daily.time.length < 8) return null;
+
+    // index 0 = yesterday, index 1 = today, indices 1..7 = 7-day forecast starting today
+    const d = data.daily;
+    const todayMax = +Number(d.temperature_2m_max[1]).toFixed(1);
+    const todayMin = +Number(d.temperature_2m_min[1]).toFixed(1);
+    const todayRain = +Math.max(0, Number(d.precipitation_sum[1])).toFixed(1);
+    const todayHum = Math.round(Number(d.relative_humidity_2m_max[1] ?? 65));
+
+    const yestMax = +Number(d.temperature_2m_max[0]).toFixed(1);
+    const yestMin = +Number(d.temperature_2m_min[0]).toFixed(1);
+    const yestRain = +Math.max(0, Number(d.precipitation_sum[0])).toFixed(1);
+    const yestHum = Math.round(Number(d.relative_humidity_2m_max[0] ?? 65));
+
+    const forecast7 = [];
+    for (let i = 1; i <= 7; i++) {
+      const dt = new Date(d.time[i] + "T00:00:00");
+      forecast7.push({
+        date: dt.toLocaleDateString("en-IN", { day: "numeric", month: "short" }),
+        isoDate: d.time[i],
+        max_temp: +Number(d.temperature_2m_max[i]).toFixed(1),
+        min_temp: +Number(d.temperature_2m_min[i]).toFixed(1),
+        rainfall: +Math.max(0, Number(d.precipitation_sum[i])).toFixed(1),
+        humidity: Math.round(Number(d.relative_humidity_2m_max[i] ?? 65))
+      });
+    }
+
+    return {
+      date: d.time[1],
+      summary: {
+        max_temp: todayMax,
+        min_temp: todayMin,
+        rainfall_24h: todayRain,
+        humidity: todayHum
+      },
+      deltas: {
+        max_delta: +(todayMax - yestMax).toFixed(1),
+        min_delta: +(todayMin - yestMin).toFixed(1),
+        rain_delta: +(todayRain - yestRain).toFixed(1),
+        hum_delta: Math.round(todayHum - yestHum)
+      },
+      forecast7
+    };
+  } catch (e) {
+    return null;
+  }
+}
+
 async function loadRealModelData() {
   try {
-    const [pred, whatif, metrics] = await Promise.all([
+    const [pred, whatif, metrics, trends, live] = await Promise.all([
       fetchJsonWithFallbacks('sample_prediction.json'),
       fetchJsonWithFallbacks('whatif_precomputed.json'),
-      fetchJsonWithFallbacks('model_metrics_v2.json')
+      fetchJsonWithFallbacks('model_metrics_v2.json'),
+      fetchJsonWithFallbacks('trend_summary.json'),
+      fetchLiveOpenMeteoToday(22.5, 79.0)
     ]);
 
     if (pred) {
       REAL_MODEL_DATA = pred;
-      const s = pred.predictions || pred.ahmedabad_prediction || pred.all_india_summary;
+      const s = pred.all_india_summary || pred.predictions || pred.ahmedabad_prediction;
       if (s) {
         if (typeof s.max_temp === 'number') CLIMATE_DATA.all_india_summary.max_temp = s.max_temp;
         if (typeof s.min_temp === 'number') CLIMATE_DATA.all_india_summary.min_temp = s.min_temp;
@@ -715,6 +772,20 @@ async function loadRealModelData() {
       if (pred.date) {
         CLIMATE_DATA.date = pred.date;
       }
+      CLIMATE_DATA.is_live_api = false;
+    }
+
+    // Override with genuine live today + yesterday + 7-day data from Open-Meteo when reachable
+    if (live) {
+      CLIMATE_DATA.date = live.date;
+      CLIMATE_DATA.is_live_api = true;
+      CLIMATE_DATA.all_india_summary = live.summary;
+      CLIMATE_DATA.yesterday_deltas = live.deltas;
+      if (Array.isArray(FORECAST_7DAY) && live.forecast7.length === 7) {
+        for (let i = 0; i < 7; i++) {
+          FORECAST_7DAY[i] = live.forecast7[i];
+        }
+      }
     }
 
     if (whatif) {
@@ -723,6 +794,10 @@ async function loadRealModelData() {
 
     if (metrics) {
       REAL_METRICS_DATA = metrics;
+    }
+
+    if (trends) {
+      REAL_TREND_DATA = trends;
     }
   } catch (err) {
     console.warn("Could not load real model JSON artifacts, using default data payload.", err);

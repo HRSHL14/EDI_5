@@ -563,12 +563,16 @@ function onReportCityChange(city) {
 // ══════════════════════════════════════════
 function renderDashboardComparison() {
   updateDashboardComparison("all");
-  // Set today's date subtitle
+  // Set date subtitle from actual displayed data date
   const sub = document.getElementById("dashboard-date-sub");
   if (sub) {
-    sub.textContent = new Date().toLocaleDateString("en-IN", {
+    const iso = (typeof CLIMATE_DATA !== "undefined" && CLIMATE_DATA.date) ? CLIMATE_DATA.date : null;
+    const d = iso ? new Date(iso + "T00:00:00") : new Date();
+    const label = d.toLocaleDateString("en-IN", {
       weekday: "long", day: "numeric", month: "long", year: "numeric"
     });
+    const tag = (typeof CLIMATE_DATA !== "undefined" && CLIMATE_DATA.is_live_api) ? " · Live Open-Meteo" : " · Model Snapshot";
+    sub.textContent = label + tag;
   }
 }
 
@@ -833,6 +837,9 @@ function renderForecastTempChart() {
   const labels = dataSrc.map(d => d.dateLabel);
   const maxData = dataSrc.map(d => +(d.max_temp + off.max).toFixed(1));
   const minData = dataSrc.map(d => +(d.min_temp + (off.min || 0)).toFixed(1));
+  const yBounds = typeof computeTempYBounds === "function"
+    ? computeTempYBounds(maxData, minData)
+    : { min: Math.floor(Math.min(...minData) - 3), max: Math.ceil(Math.max(...maxData) + 3) };
 
   forecastTempChartInst = new Chart(ctx, {
     type: "line",
@@ -842,32 +849,42 @@ function renderForecastTempChart() {
         {
           label: "Max Temp (°C)",
           data: maxData,
-          borderColor: "#ff6b6b",
-          backgroundColor: "rgba(255,107,107,0.12)",
-          pointBackgroundColor: "#ff6b6b",
-          pointRadius: 4, pointHoverRadius: 7, borderWidth: 2.5, tension: 0.4, fill: true
+          borderColor: "#ef4444",
+          backgroundColor: "rgba(239,68,68,0.10)",
+          pointBackgroundColor: "#ef4444",
+          pointRadius: 4, pointHoverRadius: 6, borderWidth: 2.5, tension: 0.35, fill: true
         },
         {
           label: "Min Temp (°C)",
           data: minData,
-          borderColor: "#4dc3ff",
-          backgroundColor: "rgba(77,195,255,0.08)",
-          pointBackgroundColor: "#4dc3ff",
-          pointRadius: 4, pointHoverRadius: 7, borderWidth: 2, tension: 0.4, fill: true
+          borderColor: "#0284c7",
+          backgroundColor: "rgba(2,132,199,0.08)",
+          pointBackgroundColor: "#0284c7",
+          pointRadius: 4, pointHoverRadius: 6, borderWidth: 2, tension: 0.35, fill: true
         }
       ]
     },
     options: {
       responsive: true,
       maintainAspectRatio: false,
-      animation: { duration: 600 },
+      animation: false,
       plugins: {
-        legend: { labels: { color: "#8ba3c7", font: { family: "Inter", size: 11 }, boxWidth: 10 } },
-        tooltip: { backgroundColor: "#111c35", borderColor: "rgba(0,212,255,0.25)", borderWidth: 1, titleColor: "#00d4ff", bodyColor: "#e8f4ff", padding: 10, cornerRadius: 8 }
+        legend: { labels: { color: "#475569", font: { family: "Inter", size: 11 }, boxWidth: 10 } },
+        tooltip: { backgroundColor: "#ffffff", borderColor: "#cbd5e1", borderWidth: 1, titleColor: "#0284c7", bodyColor: "#0f172a", padding: 10, cornerRadius: 8 }
       },
       scales: {
-        x: { ticks: { color: "#8ba3c7", font: { size: 10 } }, grid: { color: "rgba(0,212,255,0.05)" } },
-        y: { min: 15, ticks: { color: "#8ba3c7", font: { size: 10 } }, grid: { color: "rgba(0,212,255,0.05)" }, title: { display: true, text: "Temp (°C)", color: "#4a6080", font: { size: 9 } } }
+        x: { ticks: { color: "#64748b", font: { size: 10 } }, grid: { color: "rgba(148,163,184,0.18)" } },
+        y: {
+          min: yBounds.min,
+          max: yBounds.max,
+          ticks: {
+            color: "#64748b",
+            font: { size: 10 },
+            stepSize: Math.max(2, Math.ceil((yBounds.max - yBounds.min) / 6 / 2) * 2)
+          },
+          grid: { color: "rgba(148,163,184,0.18)" },
+          title: { display: true, text: "Temp (°C)", color: "#475569", font: { size: 10 } }
+        }
       }
     }
   });
@@ -1352,7 +1369,7 @@ function generateDynamicAISummary(cityKey) {
   } else if (peakMin <= 15) {
     return `${cityName} indicates cool to cold wave conditions over the valley/hill sector. Minimum temperatures are predicted to drop to ${peakMin}°C while peak daily highs stay near ${peakMax}°C. Total 7-day precipitation remains light at ${totalRain} mm. Thermal insulation and warm fluids recommended.`;
   } else {
-    return `${cityName} demonstrates stable atmospheric conditions over the 7-day forecast period. Maximum temperatures are projected to average ${peakMax}°C with overnight lows around ${peakMin}°C. 7-day cumulative rainfall is estimated at ${totalRain} mm. No extreme meteorological hazards detected by the ISRO RIT ML fusion engine.`;
+    return `${cityName} demonstrates stable atmospheric conditions over the 7-day forecast period. Maximum temperatures are projected to average ${peakMax}°C with overnight lows around ${peakMin}°C. 7-day cumulative rainfall is estimated at ${totalRain} mm. No extreme meteorological hazards detected by the Climate Digital Twin ML fusion engine.`;
   }
 }
 
@@ -1441,10 +1458,10 @@ function downloadReportPDF() {
       <!DOCTYPE html>
       <html>
       <head>
-        <title>RIT — Climate Report</title>
+        <title>Climate Digital Twin — Meteorological Report</title>
         <style>
           body { font-family: 'Segoe UI', Arial, sans-serif; padding: 40px; color: #1a2744; background: #fff; }
-          h1 { font-size: 26px; font-weight: 800; color: #0a2244; border-bottom: 3px solid #00d4ff; padding-bottom: 10px; }
+          h1 { font-size: 26px; font-weight: 800; color: #0a2244; border-bottom: 3px solid #0284c7; padding-bottom: 10px; }
           h2 { font-size: 16px; font-weight: 700; color: #0a2244; margin-top: 28px; }
           .meta { font-size: 13px; color: #555; margin: 6px 0 20px; }
           .kpi-row { display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 20px; }
@@ -1457,7 +1474,7 @@ function downloadReportPDF() {
         </style>
       </head>
       <body>
-        <h1>🛰️ RIT — Climate Report</h1>
+        <h1>🛰️ Climate Digital Twin — Meteorological Report</h1>
         <div class="meta">
           <strong>Region:</strong> ${cityLbl} &nbsp;|&nbsp;
           <strong>Date:</strong> ${dateStr} &nbsp;|&nbsp;
@@ -1474,9 +1491,8 @@ function downloadReportPDF() {
         <h2>🤖 AI Climate Summary (LightGBM + LSTM Analysis)</h2>
         <div class="ai-box">${summary}</div>
         <div class="footer">
-          Data Sources: ISRO INSAT-3D/3DR · IMD 0.25° Grid · MOSDAC · Bhuvan Geoportal &nbsp;|&nbsp;
-          This report contains AI-generated mock data for demonstration purposes. &nbsp;|&nbsp;
-          RIT v1.0 · ISRO Hackathon 2026
+          Data Sources: Satellite (INSAT-3D/3DR) · IMD 0.25° Grid · Reanalysis &nbsp;|&nbsp;
+          Climate Digital Twin Platform v1.0
         </div>
         <script>window.onload = () => { window.print(); }<\/script>
       </body>
@@ -1878,9 +1894,8 @@ function displayWhatIfResults(result, maxTemp, minTemp, rainfall, humidity, co2)
   if (!placeholder || !grid) return;
 
   placeholder.style.display = "none";
-  grid.style.display = "flex";
-  grid.style.flexDirection = "column";
-  grid.style.gap = "12px";
+  grid.style.display = "none";
+  grid.innerHTML = "";
 
   if (bottomGrid) {
     bottomGrid.style.display = "flex";
@@ -1899,26 +1914,6 @@ function displayWhatIfResults(result, maxTemp, minTemp, rainfall, humidity, co2)
   const sMin = result.baseMin;
   const sRain = result.baseRain;
   const sHum = result.baseHum;
-
-  // 1. Top Right Box (Side by side with Sliders): Narrative Impact Card + Standalone 75-Yr IMD Precedent Card
-  grid.innerHTML = `
-    <!-- Narrative Quote Card -->
-    <div class="narrative-quote-card animate-in" style="animation-delay:0s">
-      <div style="font-family:var(--font-head);font-size:10px;font-weight:700;color:var(--accent-cyan);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:4px">
-        <i data-lucide="message-square" size="12"></i> Scenario Impact Narrative
-      </div>
-      <div class="narrative-text">"${result.narrativeSentence}"</div>
-    </div>
-
-    <!-- Standalone 75-Year IMD Archive Precedent Matched Event Card -->
-    <div class="historical-analog-card animate-in" style="animation-delay:0.05s">
-      <div class="historical-card-header">
-        <i data-lucide="history" size="14"></i> 75-Year IMD Archive Precedent
-      </div>
-      <div class="historical-card-event">${result.historicalAnalog}</div>
-      <div class="historical-card-sub">Matched atmospheric pattern & precipitation anomaly from IMD historical records</div>
-    </div>
-  `;
 
   // 2. Flowing Bottom Container: Tier 1 (Single Row across 4 cols), Tier 2 (Cards Grid - NO TABLE), Tier 3 (Consequences)
   if (bottomGrid) {
@@ -1968,27 +1963,6 @@ function displayWhatIfResults(result, maxTemp, minTemp, rainfall, humidity, co2)
           </div>
           <div class="baseline-delta-chip">${trendArrow(sHum, result.proj_humidity, "%")} vs live base</div>
         </div>
-      </div>
-
-      <!-- Tier 2 Spatial Impact & Regional Cards Grid (NO TABLE!) -->
-      <div class="tier-section-title animate-in" style="animation-delay:0.2s">
-        <i data-lucide="map" size="14"></i> Tier 2 — Spatial Impact & Top 5 Most-Affected Regions
-      </div>
-
-      <div class="regional-cards-grid animate-in" style="animation-delay:0.25s">
-        ${result.topRegions.map((r, i) => `
-          <div class="region-rank-card">
-            <div class="rank-card-header">
-              <span class="rank-badge">#${i + 1}</span>
-              <span class="rank-region-name">${r.name}</span>
-            </div>
-            <div class="rank-vulnerability">${r.vulnerability}</div>
-            <div class="rank-card-footer">
-              <span class="rank-hi-val">${r.heatIndex}°C</span>
-              <span class="severity-pill ${r.pillCls}">${r.severity}</span>
-            </div>
-          </div>
-        `).join('')}
       </div>
 
       <!-- Tier 3 Digital Twin Consequence Modeling -->

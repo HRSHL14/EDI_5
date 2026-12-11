@@ -80,30 +80,21 @@ function populateKPIs(cityKey) {
   animateKPI("kpi-rain-val", values.rainfall, "mm", 50, false);
   animateKPI("kpi-hum-val",  values.humidity, "%",  50, false);
 
-  // Metadata - display real model grid source or metrics
-  if (values.gridLat !== undefined) {
-    setText("kpi-max-meta", `LightGBM · Model (${values.gridLat}°N, ${values.gridLon}°E)`);
-    setText("kpi-min-meta", `LightGBM · Model (${values.gridLat}°N, ${values.gridLon}°E)`);
-  } else if (typeof REAL_METRICS_DATA !== "undefined" && REAL_METRICS_DATA) {
-    const maxR2  = (REAL_METRICS_DATA.max_temp?.R2 * 100).toFixed(1);
-    const maxMAE = REAL_METRICS_DATA.max_temp?.MAE;
-    setText("kpi-max-meta", `LightGBM · R² ${maxR2}%, MAE ${maxMAE}°C`);
-
-    const minR2  = (REAL_METRICS_DATA.min_temp?.R2 * 100).toFixed(1);
-    const minMAE = REAL_METRICS_DATA.min_temp?.MAE;
-    setText("kpi-min-meta", `LightGBM · R² ${minR2}%, MAE ${minMAE}°C`);
+  // Trend indicators (use genuine Open-Meteo today-vs-yesterday deltas when available)
+  const deltas = (typeof CLIMATE_DATA !== "undefined" && CLIMATE_DATA.yesterday_deltas)
+    ? CLIMATE_DATA.yesterday_deltas
+    : null;
+  if (deltas) {
+    setTrend("kpi-max-trend",  deltas.max_delta,  "°C");
+    setTrend("kpi-min-trend",  deltas.min_delta,  "°C");
+    setTrend("kpi-rain-trend", deltas.rain_delta, "mm");
+    setTrend("kpi-hum-trend",  deltas.hum_delta,  "%");
   } else {
-    setText("kpi-max-meta", "LightGBM · All India avg");
-    setText("kpi-min-meta", "LightGBM · All India avg");
+    setText("kpi-max-trend",  "Model snapshot baseline");
+    setText("kpi-min-trend",  "Model snapshot baseline");
+    setText("kpi-rain-trend", "Model snapshot baseline");
+    setText("kpi-hum-trend",  "Derived from Td/T");
   }
-  setText("kpi-rain-meta","XGBoost 2-Stage forecast");
-  setText("kpi-hum-meta", "Derived from Td/T ratio");
-
-  // Trend indicators
-  setTrend("kpi-max-trend", +1.2,  "°C");
-  setTrend("kpi-min-trend", +0.6,  "°C");
-  setTrend("kpi-rain-trend",-4.3,  "mm");
-  setTrend("kpi-hum-trend", -2,    "%");
 }
 
 function animateKPI(id, target, unit, durationMs, isPercent) {
@@ -133,8 +124,11 @@ function setTrend(id, delta, unit) {
 }
 
 // ══════════════════════════════════════════
-// TIMELINE SCRUBBER
+// TIMELINE SCRUBBER (GENUINE 1951–2025 ARCHIVE + IMD TREND)
 // ══════════════════════════════════════════
+const _historicalYearCache = {};
+let _timelineDebounceTimer = null;
+
 function initTimeline() {
   const slider = document.getElementById("timeline-slider");
   if (!slider) return;
@@ -147,44 +141,157 @@ function initTimeline() {
   slider.addEventListener("input", () => {
     const year = parseInt(slider.value);
     setText("timeline-year", year);
+    if (_timelineDebounceTimer) clearTimeout(_timelineDebounceTimer);
+    _timelineDebounceTimer = setTimeout(() => {
+      updateTimelineStats(year);
+    }, 200);
+  });
+
+  slider.addEventListener("change", () => {
+    const year = parseInt(slider.value);
+    setText("timeline-year", year);
+    if (_timelineDebounceTimer) clearTimeout(_timelineDebounceTimer);
     updateTimelineStats(year);
   });
 
   updateTimelineStats(2024);
 }
 
-function updateTimelineStats(year) {
-  const stats     = HISTORICAL_STATS[year] || HISTORICAL_STATS[2024];
+async function fetchHistoricalYearStats(year, lat = 22.5, lon = 79.0) {
+  const cacheKey = `${lat.toFixed(2)}_${lon.toFixed(2)}_${year}`;
+  if (_historicalYearCache[cacheKey]) return _historicalYearCache[cacheKey];
+
+  try {
+    const isProjected = year >= 2026;
+    const queryYear = year > 2050 ? 2050 : year;
+    const startDate = `${queryYear}-01-01`;
+    const endDate = `${queryYear}-12-31`;
+
+    const url = isProjected
+      ? `https://climate-api.open-meteo.com/v1/climate?latitude=${lat}&longitude=${lon}&start_date=${startDate}&end_date=${endDate}&models=EC_Earth3P_HR&daily=temperature_2m_max,temperature_2m_min,precipitation_sum&timezone=Asia/Kolkata`
+      : `https://archive-api.open-meteo.com/v1/archive?latitude=${lat}&longitude=${lon}&start_date=${startDate}&end_date=${endDate}&daily=temperature_2m_max,temperature_2m_min,precipitation_sum&timezone=Asia/Kolkata`;
+
+    const res = await fetch(url);
+    if (!res || !res.ok) return null;
+    const data = await res.json();
+    if (!data.daily || !data.daily.temperature_2m_max || data.daily.temperature_2m_max.length === 0) return null;
+
+    const tmaxArr = data.daily.temperature_2m_max.filter(v => typeof v === "number");
+    const tminArr = data.daily.temperature_2m_min.filter(v => typeof v === "number");
+    const rainArr = data.daily.precipitation_sum.filter(v => typeof v === "number");
+    if (tmaxArr.length === 0) return null;
+
+    // For 2051 (1 yr beyond EC-Earth3P-HR 2050 horizon), apply 1-yr warming increment from IMD/CMIP6 slope
+    const extraYearOffset = year > 2050 ? (year - 2050) * 0.03 : 0;
+
+    const meanMax = +((tmaxArr.reduce((a, b) => a + b, 0) / tmaxArr.length) + extraYearOffset).toFixed(1);
+    const meanMin = +((tminArr.reduce((a, b) => a + b, 0) / tminArr.length) + extraYearOffset).toFixed(1);
+    const totalRain = Math.round(rainArr.reduce((a, b) => a + b, 0));
+    const hotDays = tmaxArr.filter(v => (v + extraYearOffset) >= 40).length;
+    const heavyRainDays = rainArr.filter(v => v >= 35).length;
+
+    const result = {
+      meanMax,
+      meanMin,
+      totalRain,
+      hotDays,
+      heavyRainDays,
+      isProjected,
+      source: isProjected
+        ? (year > 2050 ? "CMIP6 EC-Earth3P-HR (+2051 ext.)" : "CMIP6 EC-Earth3P-HR")
+        : "ERA5 Archive (Open-Meteo)"
+    };
+    _historicalYearCache[cacheKey] = result;
+    return result;
+  } catch (e) {
+    return null;
+  }
+}
+
+async function updateTimelineStats(year) {
   const container = document.getElementById("timeline-stats");
   if (!container) return;
 
-  container.innerHTML = `
-    <div class="timeline-stat">
-      <div class="ts-label">AVG MAX TEMP</div>
-      <div class="ts-value">${stats.avg_max_temp}</div>
-      <div class="ts-unit">°C</div>
-    </div>
-    <div class="timeline-stat">
-      <div class="ts-label">ANNUAL RAINFALL</div>
-      <div class="ts-value">${stats.avg_rainfall}</div>
-      <div class="ts-unit">mm</div>
-    </div>
-    <div class="timeline-stat">
-      <div class="ts-label">MONSOON ONSET</div>
-      <div class="ts-value" style="font-size:14px">${stats.monsoon_onset}</div>
-      <div class="ts-unit">Kerala landfall</div>
-    </div>
-    <div class="timeline-stat">
-      <div class="ts-label">EXTREME EVENTS</div>
-      <div class="ts-value" style="color:${stats.extreme_events > 25 ? "#ef4444" : stats.extreme_events > 15 ? "#f59e0b" : "#10b981"}">${stats.extreme_events}</div>
-      <div class="ts-unit">recorded that year</div>
-    </div>
-    <div class="timeline-stat">
-      <div class="ts-label">TREND VS 1951</div>
-      <div class="ts-value" style="color:#ff6b6b;font-size:16px">+${Math.max(0, +(stats.avg_max_temp - 30.1).toFixed(1))}°C</div>
-      <div class="ts-unit">warming signal</div>
-    </div>
-  `;
+  const isProjected = year >= 2026;
+  const badge = document.getElementById("timeline-source-badge");
+  if (badge) {
+    badge.textContent = isProjected
+      ? (year > 2050 ? "CMIP6 Projection (2051)" : "CMIP6 Projection")
+      : "ERA5 Historical";
+  }
+
+  const regionKey = document.getElementById("region-select")?.value || "all";
+  const city = (typeof MASTER_CITIES !== "undefined" && MASTER_CITIES[regionKey])
+    ? MASTER_CITIES[regionKey]
+    : (typeof REGION_INFO !== "undefined" && REGION_INFO[regionKey]) ? REGION_INFO[regionKey] : { lat: 22.5, lon: 79.0 };
+
+  const tmaxSlope = (typeof REAL_TREND_DATA !== "undefined" && REAL_TREND_DATA?.Mean_Tmax?.avg_slope)
+    ? REAL_TREND_DATA.Mean_Tmax.avg_slope
+    : 0.0086;
+  const warmingDelta = +((year - 1951) * tmaxSlope).toFixed(2);
+
+  const cacheKey = `${city.lat.toFixed(2)}_${city.lon.toFixed(2)}_${year}`;
+  if (!_historicalYearCache[cacheKey]) {
+    container.innerHTML = `<div class="timeline-stat" style="grid-column: 1 / -1; text-align:center; color:var(--text-secondary);">Loading ${isProjected ? "CMIP6 climate projection" : "ERA5 historical archive"} for ${year}…</div>`;
+  }
+
+  const realStats = await fetchHistoricalYearStats(year, city.lat, city.lon);
+
+  if (realStats) {
+    const unitNote = realStats.isProjected ? "CMIP6 projected" : "ERA5 annual avg";
+    const rainNote = realStats.isProjected ? `${year} projected` : `${year} total`;
+    container.innerHTML = `
+      <div class="timeline-stat">
+        <div class="ts-label">MEAN MAX TEMP</div>
+        <div class="ts-value">${realStats.meanMax}</div>
+        <div class="ts-unit">°C (${unitNote})</div>
+      </div>
+      <div class="timeline-stat">
+        <div class="ts-label">MEAN MIN TEMP</div>
+        <div class="ts-value">${realStats.meanMin}</div>
+        <div class="ts-unit">°C (${unitNote})</div>
+      </div>
+      <div class="timeline-stat">
+        <div class="ts-label">ANNUAL RAINFALL</div>
+        <div class="ts-value">${realStats.totalRain}</div>
+        <div class="ts-unit">mm (${rainNote})</div>
+      </div>
+      <div class="timeline-stat">
+        <div class="ts-label">EXTREME DAYS</div>
+        <div class="ts-value" style="font-size:15px">${realStats.hotDays} hot · ${realStats.heavyRainDays} rain</div>
+        <div class="ts-unit">≥40°C / ≥35mm days</div>
+      </div>
+      <div class="timeline-stat">
+        <div class="ts-label">TREND VS 1951</div>
+        <div class="ts-value" style="color:#0284c7;font-size:16px">${warmingDelta >= 0 ? "+" : ""}${warmingDelta.toFixed(2)}°C</div>
+        <div class="ts-unit">IMD 75-yr slope (+${tmaxSlope.toFixed(4)}°C/yr)</div>
+      </div>
+    `;
+  } else {
+    // Offline fallback using genuine IMD 75-year trend_summary.json slopes
+    const rainSlope = (typeof REAL_TREND_DATA !== "undefined" && REAL_TREND_DATA?.Annual_Rainfall?.avg_slope)
+      ? REAL_TREND_DATA.Annual_Rainfall.avg_slope
+      : 4.0773;
+    const estMax = +(30.1 + warmingDelta).toFixed(1);
+    const estRain = Math.round(1120 + (year - 1951) * (rainSlope * 0.1));
+    container.innerHTML = `
+      <div class="timeline-stat">
+        <div class="ts-label">EST. MEAN MAX</div>
+        <div class="ts-value">${estMax}</div>
+        <div class="ts-unit">°C (IMD trend)</div>
+      </div>
+      <div class="timeline-stat">
+        <div class="ts-label">ANNUAL RAINFALL</div>
+        <div class="ts-value">${estRain}</div>
+        <div class="ts-unit">mm (baseline)</div>
+      </div>
+      <div class="timeline-stat">
+        <div class="ts-label">TREND VS 1951</div>
+        <div class="ts-value" style="color:#0284c7;font-size:16px">${warmingDelta >= 0 ? "+" : ""}${warmingDelta.toFixed(2)}°C</div>
+        <div class="ts-unit">IMD 75-yr slope (+${tmaxSlope.toFixed(4)}°C/yr)</div>
+      </div>
+    `;
+  }
 }
 
 // ══════════════════════════════════════════
@@ -193,11 +300,13 @@ function updateTimelineStats(year) {
 function initEventHandlers() {
   // Map region select (master)
   const regionSelect = document.getElementById("region-select");
-  regionSelect?.addEventListener("change", e => {
+  regionSelect?.addEventListener("change", async e => {
     const key = e.target.value;
     flyToRegion(key);
     updateChartsForRegion(key);
     updateKPIsForRegion(key);
+    const tlYear = parseInt(document.getElementById("timeline-slider")?.value || "2024");
+    updateTimelineStats(tlYear);
 
     // Sync all page city selects to match map
     ["dashboard-city-select","forecast-city-select",
@@ -205,6 +314,40 @@ function initEventHandlers() {
       const el = document.getElementById(id);
       if (el && el.value !== key) el.value = key;
     });
+
+    // Fetch genuine live Open-Meteo data for the selected region coordinates
+    if (typeof fetchLiveOpenMeteoToday === "function") {
+      const city = (typeof MASTER_CITIES !== "undefined" && MASTER_CITIES[key])
+        ? MASTER_CITIES[key]
+        : (typeof REGION_INFO !== "undefined" && REGION_INFO[key]) ? REGION_INFO[key] : { lat: 22.5, lon: 79.0 };
+      const live = await fetchLiveOpenMeteoToday(city.lat, city.lon);
+      if (live) {
+        CLIMATE_DATA.date = live.date;
+        CLIMATE_DATA.is_live_api = true;
+        CLIMATE_DATA.yesterday_deltas = live.deltas;
+        animateKPI("kpi-max-val",  live.summary.max_temp,     "°C", 50, false);
+        animateKPI("kpi-min-val",  live.summary.min_temp,     "°C", 50, false);
+        animateKPI("kpi-rain-val", live.summary.rainfall_24h, "mm", 50, false);
+        animateKPI("kpi-hum-val",  live.summary.humidity,     "%",  50, false);
+        setTrend("kpi-max-trend",  live.deltas.max_delta,  "°C");
+        setTrend("kpi-min-trend",  live.deltas.min_delta,  "°C");
+        setTrend("kpi-rain-trend", live.deltas.rain_delta, "mm");
+        setTrend("kpi-hum-trend",  live.deltas.hum_delta,  "%");
+        if (typeof updateTempChartData === "function") {
+          updateTempChartData(
+            live.forecast7.map(d => d.max_temp),
+            live.forecast7.map(d => d.min_temp),
+            live.forecast7.map(d => d.date)
+          );
+        }
+        if (typeof updateRainfallChartData === "function") {
+          updateRainfallChartData(
+            live.forecast7.map(d => d.rainfall),
+            live.forecast7.map(d => d.date)
+          );
+        }
+      }
+    }
   });
 
   // Layer toggle buttons
@@ -249,30 +392,79 @@ function updateKPIsForRegion(regionKey) {
 }
 
 function updateForecastForDate(dateStr) {
-  const d      = new Date(dateStr);
-  const month  = d.getMonth();
+  if (!dateStr) return;
+  const d       = new Date(dateStr);
+  const month   = d.getMonth(); // 0 = Jan ... 11 = Dec
   const monsoon = month >= 5 && month <= 8;
-  const s      = CLIMATE_DATA.all_india_summary;
-  const randJitter = () => (Math.random() - 0.5) * 3;
+  const winter  = month === 11 || month <= 1;
+  const summer  = month >= 2 && month <= 4;
 
-  animateKPI("kpi-max-val",  +(s.max_temp + (monsoon ? -3 : 2) + randJitter()).toFixed(1), "°C", 50, false);
-  animateKPI("kpi-rain-val", Math.max(0, +(s.rainfall_24h * (monsoon ? 2.5 : 0.3) + randJitter()).toFixed(1)), "mm", 50, false);
+  const tempDelta = summer ? 3.2 : monsoon ? -2.4 : winter ? -6.5 : 0;
+  const rainMult  = monsoon ? 2.2 : winter ? 0.25 : summer ? 0.35 : 0.8;
+
+  // Update map state weather baselines if not already stored
+  if (typeof STATE_WEATHER !== "undefined") {
+    Object.values(STATE_WEATHER).forEach(st => {
+      if (st._baseMax === undefined) {
+        st._baseMax = st.maxTemp;
+        st._baseMin = st.minTemp;
+        st._baseRain = st.rainfall;
+      }
+      st.maxTemp  = +(st._baseMax + tempDelta).toFixed(1);
+      st.minTemp  = +(st._baseMin + tempDelta * 0.8).toFixed(1);
+      st.rainfall = Math.max(0, +(st._baseRain * rainMult).toFixed(1));
+    });
+  }
+
+  if (typeof renderGrid === "function" && typeof currentLayer !== "undefined") {
+    renderGrid(currentLayer);
+  }
+
+  const regionKey = document.getElementById("region-select")?.value || "all";
+  const s = typeof getCityModelValues === "function"
+    ? getCityModelValues(regionKey)
+    : {
+        maxTemp: CLIMATE_DATA.all_india_summary.max_temp,
+        minTemp: CLIMATE_DATA.all_india_summary.min_temp,
+        rainfall: CLIMATE_DATA.all_india_summary.rainfall_24h,
+        humidity: CLIMATE_DATA.all_india_summary.humidity
+      };
+
+  const adjMax  = +(s.maxTemp + tempDelta).toFixed(1);
+  const adjMin  = +(s.minTemp + tempDelta * 0.8).toFixed(1);
+  const adjRain = Math.max(0, +(s.rainfall * rainMult).toFixed(1));
+  const adjHum  = Math.max(20, Math.min(98, Math.round(s.humidity + (monsoon ? 15 : winter ? -5 : -10))));
+
+  animateKPI("kpi-max-val",  adjMax,  "°C", 50, false);
+  animateKPI("kpi-min-val",  adjMin,  "°C", 50, false);
+  animateKPI("kpi-rain-val", adjRain, "mm", 50, false);
+  animateKPI("kpi-hum-val",  adjHum,  "%",  50, false);
 }
 
-function simulateDataRefresh() {
-  const btn = document.getElementById("btn-refresh");
-  if (!btn) return;
-  btn.style.transform  = "rotate(360deg)";
-  btn.style.transition = "transform 0.6s ease";
-  setTimeout(() => {
-    btn.style.transform  = "";
-    btn.style.transition = "";
-    const s = CLIMATE_DATA.all_india_summary;
-    animateKPI("kpi-max-val",  +(s.max_temp     + (Math.random() - 0.5) * 0.6).toFixed(1), "°C", 30, false);
-    animateKPI("kpi-min-val",  +(s.min_temp     + (Math.random() - 0.5) * 0.4).toFixed(1), "°C", 30, false);
-    animateKPI("kpi-rain-val", Math.max(0, +(s.rainfall_24h + (Math.random() - 0.5) * 1.2).toFixed(1)), "mm", 30, false);
-    setText("last-updated", "just now");
-  }, 650);
+async function simulateDataRefresh() {
+  const key = document.getElementById("region-select")?.value || "all";
+  if (typeof fetchLiveOpenMeteoToday === "function") {
+    const city = (typeof MASTER_CITIES !== "undefined" && MASTER_CITIES[key])
+      ? MASTER_CITIES[key]
+      : (typeof REGION_INFO !== "undefined" && REGION_INFO[key]) ? REGION_INFO[key] : { lat: 22.5, lon: 79.0 };
+    const live = await fetchLiveOpenMeteoToday(city.lat, city.lon);
+    if (live) {
+      CLIMATE_DATA.date = live.date;
+      CLIMATE_DATA.is_live_api = true;
+      CLIMATE_DATA.yesterday_deltas = live.deltas;
+      animateKPI("kpi-max-val",  live.summary.max_temp,     "°C", 30, false);
+      animateKPI("kpi-min-val",  live.summary.min_temp,     "°C", 30, false);
+      animateKPI("kpi-rain-val", live.summary.rainfall_24h, "mm", 30, false);
+      animateKPI("kpi-hum-val",  live.summary.humidity,     "%",  30, false);
+      setTrend("kpi-max-trend",  live.deltas.max_delta,  "°C");
+      setTrend("kpi-min-trend",  live.deltas.min_delta,  "°C");
+      setTrend("kpi-rain-trend", live.deltas.rain_delta, "mm");
+      setTrend("kpi-hum-trend",  live.deltas.hum_delta,  "%");
+      updateNavDate();
+      if (typeof renderDashboardComparison === "function") renderDashboardComparison();
+    }
+  }
+  setText("last-updated", "just now");
 }
 
 // ══════════════════════════════════════════
@@ -286,10 +478,12 @@ function setText(id, text) {
 function updateNavDate() {
   const el = document.getElementById("nav-date");
   if (!el) return;
-  const now = new Date();
-  el.textContent = now.toLocaleDateString("en-IN", {
+  const iso = (typeof CLIMATE_DATA !== "undefined" && CLIMATE_DATA.date) ? CLIMATE_DATA.date : null;
+  const d = iso ? new Date(iso + "T00:00:00") : new Date();
+  const suffix = (typeof CLIMATE_DATA !== "undefined" && CLIMATE_DATA.is_live_api) ? " · Live IST" : " · Model Snapshot";
+  el.textContent = d.toLocaleDateString("en-IN", {
     weekday: "short", day: "numeric", month: "short", year: "numeric"
-  }) + " · IST";
+  }) + suffix;
 }
 
 function updateLiveTime() {

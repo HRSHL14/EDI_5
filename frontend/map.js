@@ -35,7 +35,10 @@ let _lastFrameTime = 0;        // for delta-time animation
 const cloudImg = new Image();
 cloudImg.src = "cloud.png";
 let cloudImgLoaded = false;
-cloudImg.onload = () => { cloudImgLoaded = true; };
+cloudImg.onload = () => {
+  cloudImgLoaded = true;
+  if (typeof drawStaticClouds === "function") drawStaticClouds();
+};
 
 // Higher resolution offscreen canvas for smooth heatmap
 const offscreenCanvas = document.createElement("canvas");
@@ -300,11 +303,11 @@ function initHeatmapCanvas() {
     if (!mapCtr) return;
     const w = mapCtr.offsetWidth || mapCtr.clientWidth;
     const h = mapCtr.offsetHeight || mapCtr.clientHeight;
-    if (w > 0 && h > 0) {
+    if (w > 0 && h > 0 && (hmCanvas.width !== w || hmCanvas.height !== h)) {
       hmCanvas.width = w;
       hmCanvas.height = h;
+      drawHeatmap();
     }
-    drawHeatmap();
   };
   window._resizeHeatmapCanvas = resize;
   resize();
@@ -317,23 +320,26 @@ function initHeatmapCanvas() {
   }
 
   window.addEventListener("resize", resize);
-  map.on("resize load moveend zoomend viewreset", resize);
   if (map.whenReady) {
     map.whenReady(() => {
       resize();
-      setTimeout(resize, 50);
-      setTimeout(resize, 200);
+      drawHeatmap();
     });
   }
 
-  const throttledDrawHeatmap = () => {
-    if (_hmThrottleTimer) return;
+  map.on("movestart zoomstart", () => {
+    if (hmCanvas) hmCanvas.style.opacity = "0";
+  });
+
+  const scheduleHeatmapRedraw = () => {
+    if (_hmThrottleTimer) clearTimeout(_hmThrottleTimer);
     _hmThrottleTimer = setTimeout(() => {
       _hmThrottleTimer = null;
       drawHeatmap();
-    }, 60);
+      if (hmCanvas) hmCanvas.style.opacity = "1";
+    }, 30);
   };
-  map.on("move zoom viewreset", throttledDrawHeatmap);
+  map.on("moveend zoomend viewreset", scheduleHeatmapRedraw);
 }
 
 function drawHeatmap() {
@@ -459,13 +465,23 @@ function initMap() {
 
   map = L.map("india-map", {
     center: [r.lat, r.lon], zoom: r.zoom,
+    preferCanvas: true,
     zoomControl: true, attributionControl: true,
+    zoomAnimation: true,
+    fadeAnimation: true,
+    markerZoomAnimation: true,
+    inertia: true,
+    inertiaDeceleration: 3000,
+    zoomSnap: 0.25,
+    zoomDelta: 0.5,
+    wheelDebounceTime: 30,
+    wheelPxPerZoomLevel: 90,
     minZoom: 4, maxZoom: 12,
   });
 
   // Space Satellite Imagery Basemap (Esri World Imagery — HD Ocean & Terrain View)
   L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
-    attribution: "Esri World Imagery | ISRO RIT",
+    attribution: "Esri World Imagery | Climate Digital Twin",
     maxZoom: 19,
   }).addTo(map);
 
@@ -505,8 +521,9 @@ function initMap() {
       autoInitAmbientFromData();
     });
 
-  L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_only_labels/{z}/{x}/{y}{r}.png", {
-    subdomains: "abcd", maxZoom: 19, zIndex: 700,
+  // Esri Reference Labels overlay (no API key required)
+  L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}", {
+    maxZoom: 19, zIndex: 700,
     pane: "overlayPane",
   }).addTo(map);
 
@@ -551,8 +568,13 @@ function buildChoropleth() {
     pane.style.zIndex = 430;
   }
 
+  const scale = COLOR_SCALES[currentLayer] || COLOR_SCALES["max_temp"];
+  const canvasRenderer = L.canvas({ padding: 0.5 });
+
   choroplethLayer = L.geoJSON(indiaGeoData, {
     pane: "stateBoundariesPane",
+    renderer: canvasRenderer,
+    smoothFactor: 1.5,
     style: feature => {
       const d = getStateData(feature);
       const val = getLayerValue(d);
@@ -562,15 +584,15 @@ function buildChoropleth() {
         fillColor: colorHex,
         fillOpacity: 0.75,
         color: "rgba(15, 23, 42, 0.95)",
-        weight: 0.5,
+        weight: 0.6,
         opacity: 1.0,
         className: "state-polygon-feature"
       };
     },
     onEachFeature: (feature, layer) => {
-      layer.on("mouseover", () => layer.setStyle({ weight: 1.2, color: "#ffffff", fillOpacity: 0.90 }));
+      layer.on("mouseover", () => layer.setStyle({ weight: 1.5, color: "#ffffff", fillOpacity: 0.88 }));
       layer.on("mouseout", () => {
-        layer.setStyle({ weight: 0.5, color: "rgba(15, 23, 42, 0.95)", fillOpacity: 0.75 });
+        layer.setStyle({ weight: 0.6, color: "rgba(15, 23, 42, 0.95)", fillOpacity: 0.75 });
       });
 
       const d = getStateData(feature);
@@ -583,39 +605,6 @@ function buildChoropleth() {
          </div>`,
         { className: "map-tooltip", sticky: true }
       );
-
-      layer.on("mouseover", (e) => {
-        if (mapCtr && e.latlng) {
-          const pt = map.latLngToContainerPoint(e.latlng);
-
-          const ping1 = document.createElement("div");
-          ping1.className = "sonar-ping-marker";
-          ping1.style.left = pt.x + "px";
-          ping1.style.top = pt.y + "px";
-          mapCtr.appendChild(ping1);
-          setTimeout(() => ping1.remove(), 1400);
-
-          setTimeout(() => {
-            const ping2 = document.createElement("div");
-            ping2.className = "sonar-ping-marker sonar-ring-2";
-            ping2.style.left = pt.x + "px";
-            ping2.style.top = pt.y + "px";
-            mapCtr.appendChild(ping2);
-            setTimeout(() => ping2.remove(), 1400);
-          }, 200);
-
-          const dot = document.createElement("div");
-          dot.className = "sonar-center-dot";
-          dot.style.left = pt.x + "px";
-          dot.style.top = pt.y + "px";
-          mapCtr.appendChild(dot);
-          setTimeout(() => dot.remove(), 800);
-        }
-
-        if (typeof updateAmbientWeatherState === "function") {
-          updateAmbientWeatherState(d.maxTemp, d.minTemp, d.rainfall);
-        }
-      });
     }
   }).addTo(map);
 
@@ -691,28 +680,34 @@ function buildWeatherEffects() {
 }
 
 // ═══════════════════════════════════════════════════════════════
-//  ANIMATION LOOP
+//  STATIC WEATHER OVERLAY (NO ANIMATION LOOP)
 // ═══════════════════════════════════════════════════════════════
+function drawStaticClouds() {
+  if (!wxCtx || !wxCanvas || !map) return;
+  wxCtx.clearRect(0, 0, wxCanvas.width, wxCanvas.height);
+  if (!showCloudsOnMap || !cloudImgLoaded) return;
+
+  const zoom = map.getZoom();
+  const zf = Math.max(0.6, Math.min(4.0, Math.pow(1.28, zoom - 5)));
+  clouds.forEach(c => {
+    const px = map.latLngToContainerPoint([c.baseLat + c.dLat, c.baseLon + c.dLon]);
+    const w = c.width * zf;
+    const h = c.height * zf;
+    wxCtx.save();
+    wxCtx.globalAlpha = c.opacity;
+    wxCtx.drawImage(cloudImg, px.x - w / 2, px.y - h / 2, w, h);
+    wxCtx.restore();
+  });
+}
+
 function startAnim() {
   if (animId) cancelAnimationFrame(animId);
-  if (_isMapMoving) return;
-  _lastFrameTime = performance.now();
-  (function frame(now) {
-    if (_isMapMoving) { animId = null; return; }
-    const dt = Math.min((now - _lastFrameTime) / 16.67, 3);
-    _lastFrameTime = now;
-    drawWeather(dt, now);
-    animId = requestAnimationFrame(frame);
-  })(performance.now());
+  animId = null;
+  drawStaticClouds();
 }
 
 function drawWeather(dt, now) {
-  if (!wxCtx || !wxCanvas || !map) return;
-  const zoom = map.getZoom();
-  _cachedZoomFactor = Math.max(0.6, Math.min(4.0, Math.pow(1.28, zoom - 5)));
-  wxCtx.clearRect(0, 0, wxCanvas.width, wxCanvas.height);
-  drawWindArcs(wxCtx, dt, now);
-  drawCloudSprites(wxCtx, dt, now);
+  drawStaticClouds();
 }
 
 function drawRainParticles(ctx, dt) {
@@ -840,9 +835,7 @@ function drawWindArcs(ctx, dt, now) {
 let showCloudsOnMap = true;
 function toggleMapClouds(enabled) {
   showCloudsOnMap = enabled;
-  if (!enabled && wxCtx && wxCanvas) {
-    wxCtx.clearRect(0, 0, wxCanvas.width, wxCanvas.height);
-  }
+  drawStaticClouds();
 }
 
 function toggleMapCloudsBtn() {
