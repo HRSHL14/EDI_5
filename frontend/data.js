@@ -8,64 +8,64 @@
 const CLIMATE_DATA = {
   date: "2025-06-24",
   all_india_summary: {
-    max_temp:     37.4,
-    min_temp:     24.8,
+    max_temp: 37.4,
+    min_temp: 24.8,
     rainfall_24h: 18.2,
-    humidity:     68
+    humidity: 68
   },
   grid_predictions: generateGridPredictions(),
   alerts: [
     {
-      type:     "Heat Wave Warning",
+      type: "Heat Wave Warning",
       severity: "high",
-      states:   ["Rajasthan", "Gujarat", "Haryana"],
-      dates:    "24–27 Jun 2025",
-      detail:   "Maximum temperatures 4–6°C above normal. IMD Red Alert issued."
+      states: ["Rajasthan", "Gujarat", "Haryana"],
+      dates: "24–27 Jun 2025",
+      detail: "Maximum temperatures 4–6°C above normal. IMD Red Alert issued."
     },
     {
-      type:     "Heavy Rainfall Alert",
+      type: "Heavy Rainfall Alert",
       severity: "medium",
-      states:   ["Kerala", "Karnataka", "Goa"],
-      dates:    "24–25 Jun 2025",
-      detail:   "Southwest monsoon onset active. Isolated heavy to very heavy rainfall expected."
+      states: ["Kerala", "Karnataka", "Goa"],
+      dates: "24–25 Jun 2025",
+      detail: "Southwest monsoon onset active. Isolated heavy to very heavy rainfall expected."
     },
     {
-      type:     "Cyclone Watch",
+      type: "Cyclone Watch",
       severity: "high",
-      states:   ["Odisha", "West Bengal", "Andhra Pradesh"],
-      dates:    "25–28 Jun 2025",
-      detail:   "Deep depression in Bay of Bengal likely to intensify. Coastal alerts active."
+      states: ["Odisha", "West Bengal", "Andhra Pradesh"],
+      dates: "25–28 Jun 2025",
+      detail: "Deep depression in Bay of Bengal likely to intensify. Coastal alerts active."
     },
     {
-      type:     "Drought Advisory",
+      type: "Drought Advisory",
       severity: "low",
-      states:   ["Maharashtra (Vidarbha)", "Telangana"],
-      dates:    "Jun 2025",
-      detail:   "Below-normal rainfall deficit (>30%) recorded. Agricultural stress elevated."
+      states: ["Maharashtra (Vidarbha)", "Telangana"],
+      dates: "Jun 2025",
+      detail: "Below-normal rainfall deficit (>30%) recorded. Agricultural stress elevated."
     }
   ],
   whatif_output: {
-    scenario:                  "+2°C for 7 days",
-    avg_temp_rise:             2.1,
-    heatwave_days_increase:    18,
-    cooling_demand_increase:   12,
-    agriculture_risk:          "Moderate",
-    water_stress_increase:     8,
-    flood_risk_change:         -3
+    scenario: "+2°C for 7 days",
+    avg_temp_rise: 2.1,
+    heatwave_days_increase: 18,
+    cooling_demand_increase: 12,
+    agriculture_risk: "Moderate",
+    water_stress_increase: 8,
+    flood_risk_change: -3
   }
 };
 
 // ── 7-DAY FORECAST ──
 const FORECAST_7DAY = (() => {
   const base = new Date("2025-06-24");
-  const maxBase  = [37.4, 38.1, 39.0, 38.5, 36.8, 35.2, 34.9];
-  const minBase  = [24.8, 25.3, 26.1, 25.7, 24.0, 23.5, 23.2];
-  const rainBase = [18.2,  0.0,  2.4, 35.6, 12.0, 46.8,  8.1];
+  const maxBase = [37.4, 38.1, 39.0, 38.5, 36.8, 35.2, 34.9];
+  const minBase = [24.8, 25.3, 26.1, 25.7, 24.0, 23.5, 23.2];
+  const rainBase = [18.2, 0.0, 2.4, 35.6, 12.0, 46.8, 8.1];
   return Array.from({ length: 7 }, (_, i) => {
     const d = new Date(base);
     d.setDate(base.getDate() + i);
     return {
-      date:     d.toLocaleDateString("en-IN", { weekday: "short", month: "short", day: "numeric" }),
+      date: d.toLocaleDateString("en-IN", { weekday: "short", month: "short", day: "numeric" }),
       max_temp: maxBase[i],
       min_temp: minBase[i],
       rainfall: rainBase[i]
@@ -73,118 +73,121 @@ const FORECAST_7DAY = (() => {
   });
 })();
 
-// ── LSTM 30-DAY TIME-SERIES (Ahmedabad pilot) ──
-const LSTM_SERIES = (() => {
-  const labels = [];
-  const predicted = [];
-  const actual    = [];
-  const base = new Date("2025-05-26");
-  // Simulate a realistic Ahmedabad summer → monsoon temperature signal
-  for (let i = 0; i < 30; i++) {
-    const d = new Date(base);
-    d.setDate(base.getDate() + i);
-    labels.push(d.toLocaleDateString("en-IN", { month: "short", day: "numeric" }));
-    // Rise to peak in June, then monsoon cooling
-    const trend   = i < 15
-      ? 36 + i * 0.25 + Math.sin(i * 0.6) * 1.5
-      : 42 - (i - 15) * 0.4 + Math.sin(i * 0.8) * 1.2;
-    const noise   = (Math.random() - 0.5) * 0.8;
-    predicted.push(+(trend).toFixed(1));
-    actual.push(i < 25 ? +(trend + noise).toFixed(1) : null);  // last 5 = no ground truth yet
+// ── 30-DAY OBSERVED TIME-SERIES (Populated live from Open-Meteo) ──
+const LSTM_SERIES = {
+  labels: [],
+  predicted: [],
+  actual: []
+};
+
+async function fetchLive30DayHistory(lat = 23.03, lon = 72.58) {
+  try {
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&daily=temperature_2m_max,temperature_2m_min&past_days=30&forecast_days=1&timezone=Asia/Kolkata`;
+    const res = await fetch(url);
+    if (!res || !res.ok) return null;
+    const data = await res.json();
+    if (!data.daily || !data.daily.time) return null;
+    LSTM_SERIES.labels = data.daily.time.map(t =>
+      new Date(t + "T00:00:00").toLocaleDateString("en-IN", { month: "short", day: "numeric" })
+    );
+    LSTM_SERIES.actual = data.daily.temperature_2m_max.map(v => +Number(v).toFixed(1));
+    LSTM_SERIES.predicted = data.daily.temperature_2m_min.map(v => +Number(v).toFixed(1));
+    return LSTM_SERIES;
+  } catch (e) {
+    return null;
   }
-  return { labels, predicted, actual };
-})();
+}
 
 // ── HISTORICAL TIMELINE STATS (1951 – 2025) ──
 const HISTORICAL_STATS = {
-  1951: { avg_max_temp: 30.1, avg_rainfall: 1180, monsoon_onset: "May 31", extreme_events: 4  },
-  1952: { avg_max_temp: 30.3, avg_rainfall: 1040, monsoon_onset: "Jun 3",  extreme_events: 5  },
-  1953: { avg_max_temp: 30.0, avg_rainfall: 1195, monsoon_onset: "May 29", extreme_events: 3  },
-  1954: { avg_max_temp: 30.2, avg_rainfall: 1110, monsoon_onset: "Jun 1",  extreme_events: 4  },
-  1955: { avg_max_temp: 30.4, avg_rainfall: 1220, monsoon_onset: "May 27", extreme_events: 5  },
-  1956: { avg_max_temp: 30.1, avg_rainfall: 1240, monsoon_onset: "Jun 2",  extreme_events: 4  },
-  1957: { avg_max_temp: 30.5, avg_rainfall:  980, monsoon_onset: "Jun 7",  extreme_events: 6  },
-  1958: { avg_max_temp: 30.3, avg_rainfall: 1150, monsoon_onset: "Jun 4",  extreme_events: 5  },
-  1959: { avg_max_temp: 30.6, avg_rainfall: 1170, monsoon_onset: "Jun 1",  extreme_events: 5  },
-  1960: { avg_max_temp: 30.4, avg_rainfall: 1090, monsoon_onset: "Jun 5",  extreme_events: 6  },
-  1961: { avg_max_temp: 30.2, avg_rainfall: 1310, monsoon_onset: "May 18", extreme_events: 7  },
-  1962: { avg_max_temp: 30.7, avg_rainfall: 1100, monsoon_onset: "Jun 6",  extreme_events: 5  },
-  1963: { avg_max_temp: 30.5, avg_rainfall: 1130, monsoon_onset: "Jun 2",  extreme_events: 6  },
-  1964: { avg_max_temp: 30.4, avg_rainfall: 1210, monsoon_onset: "Jun 5",  extreme_events: 5  },
-  1965: { avg_max_temp: 31.0, avg_rainfall:  910, monsoon_onset: "Jun 12", extreme_events: 8  },
-  1966: { avg_max_temp: 31.2, avg_rainfall:  930, monsoon_onset: "Jun 10", extreme_events: 9  },
-  1967: { avg_max_temp: 30.6, avg_rainfall: 1160, monsoon_onset: "Jun 8",  extreme_events: 6  },
-  1968: { avg_max_temp: 30.8, avg_rainfall: 1050, monsoon_onset: "Jun 9",  extreme_events: 7  },
-  1969: { avg_max_temp: 30.9, avg_rainfall: 1070, monsoon_onset: "Jun 6",  extreme_events: 6  },
-  1970: { avg_max_temp: 30.7, avg_rainfall: 1220, monsoon_onset: "May 26", extreme_events: 7  },
-  1971: { avg_max_temp: 30.5, avg_rainfall: 1190, monsoon_onset: "Jun 3",  extreme_events: 6  },
-  1972: { avg_max_temp: 31.4, avg_rainfall:  860, monsoon_onset: "Jun 18", extreme_events: 11 },
-  1973: { avg_max_temp: 30.8, avg_rainfall: 1190, monsoon_onset: "Jun 4",  extreme_events: 7  },
-  1974: { avg_max_temp: 31.1, avg_rainfall:  970, monsoon_onset: "Jun 11", extreme_events: 8  },
-  1975: { avg_max_temp: 30.6, avg_rainfall: 1250, monsoon_onset: "May 31", extreme_events: 7  },
-  1976: { avg_max_temp: 30.9, avg_rainfall: 1040, monsoon_onset: "Jun 8",  extreme_events: 7  },
-  1977: { avg_max_temp: 30.7, avg_rainfall: 1180, monsoon_onset: "May 30", extreme_events: 8  },
-  1978: { avg_max_temp: 30.8, avg_rainfall: 1230, monsoon_onset: "May 28", extreme_events: 9  },
-  1979: { avg_max_temp: 31.6, avg_rainfall:  890, monsoon_onset: "Jun 16", extreme_events: 12 },
-  1980: { avg_max_temp: 31.1, avg_rainfall: 1140, monsoon_onset: "Jun 1",  extreme_events: 8  },
-  1981: { avg_max_temp: 31.0, avg_rainfall: 1080, monsoon_onset: "Jun 5",  extreme_events: 7  },
-  1982: { avg_max_temp: 31.5, avg_rainfall:  940, monsoon_onset: "Jun 14", extreme_events: 10 },
-  1983: { avg_max_temp: 31.0, avg_rainfall: 1210, monsoon_onset: "Jun 13", extreme_events: 8  },
-  1984: { avg_max_temp: 31.2, avg_rainfall: 1060, monsoon_onset: "May 31", extreme_events: 7  },
-  1985: { avg_max_temp: 31.4, avg_rainfall: 1010, monsoon_onset: "Jun 9",  extreme_events: 9  },
-  1986: { avg_max_temp: 31.5, avg_rainfall:  960, monsoon_onset: "Jun 11", extreme_events: 10 },
-  1987: { avg_max_temp: 32.2, avg_rainfall:  840, monsoon_onset: "Jun 15", extreme_events: 15 },
+  1951: { avg_max_temp: 30.1, avg_rainfall: 1180, monsoon_onset: "May 31", extreme_events: 4 },
+  1952: { avg_max_temp: 30.3, avg_rainfall: 1040, monsoon_onset: "Jun 3", extreme_events: 5 },
+  1953: { avg_max_temp: 30.0, avg_rainfall: 1195, monsoon_onset: "May 29", extreme_events: 3 },
+  1954: { avg_max_temp: 30.2, avg_rainfall: 1110, monsoon_onset: "Jun 1", extreme_events: 4 },
+  1955: { avg_max_temp: 30.4, avg_rainfall: 1220, monsoon_onset: "May 27", extreme_events: 5 },
+  1956: { avg_max_temp: 30.1, avg_rainfall: 1240, monsoon_onset: "Jun 2", extreme_events: 4 },
+  1957: { avg_max_temp: 30.5, avg_rainfall: 980, monsoon_onset: "Jun 7", extreme_events: 6 },
+  1958: { avg_max_temp: 30.3, avg_rainfall: 1150, monsoon_onset: "Jun 4", extreme_events: 5 },
+  1959: { avg_max_temp: 30.6, avg_rainfall: 1170, monsoon_onset: "Jun 1", extreme_events: 5 },
+  1960: { avg_max_temp: 30.4, avg_rainfall: 1090, monsoon_onset: "Jun 5", extreme_events: 6 },
+  1961: { avg_max_temp: 30.2, avg_rainfall: 1310, monsoon_onset: "May 18", extreme_events: 7 },
+  1962: { avg_max_temp: 30.7, avg_rainfall: 1100, monsoon_onset: "Jun 6", extreme_events: 5 },
+  1963: { avg_max_temp: 30.5, avg_rainfall: 1130, monsoon_onset: "Jun 2", extreme_events: 6 },
+  1964: { avg_max_temp: 30.4, avg_rainfall: 1210, monsoon_onset: "Jun 5", extreme_events: 5 },
+  1965: { avg_max_temp: 31.0, avg_rainfall: 910, monsoon_onset: "Jun 12", extreme_events: 8 },
+  1966: { avg_max_temp: 31.2, avg_rainfall: 930, monsoon_onset: "Jun 10", extreme_events: 9 },
+  1967: { avg_max_temp: 30.6, avg_rainfall: 1160, monsoon_onset: "Jun 8", extreme_events: 6 },
+  1968: { avg_max_temp: 30.8, avg_rainfall: 1050, monsoon_onset: "Jun 9", extreme_events: 7 },
+  1969: { avg_max_temp: 30.9, avg_rainfall: 1070, monsoon_onset: "Jun 6", extreme_events: 6 },
+  1970: { avg_max_temp: 30.7, avg_rainfall: 1220, monsoon_onset: "May 26", extreme_events: 7 },
+  1971: { avg_max_temp: 30.5, avg_rainfall: 1190, monsoon_onset: "Jun 3", extreme_events: 6 },
+  1972: { avg_max_temp: 31.4, avg_rainfall: 860, monsoon_onset: "Jun 18", extreme_events: 11 },
+  1973: { avg_max_temp: 30.8, avg_rainfall: 1190, monsoon_onset: "Jun 4", extreme_events: 7 },
+  1974: { avg_max_temp: 31.1, avg_rainfall: 970, monsoon_onset: "Jun 11", extreme_events: 8 },
+  1975: { avg_max_temp: 30.6, avg_rainfall: 1250, monsoon_onset: "May 31", extreme_events: 7 },
+  1976: { avg_max_temp: 30.9, avg_rainfall: 1040, monsoon_onset: "Jun 8", extreme_events: 7 },
+  1977: { avg_max_temp: 30.7, avg_rainfall: 1180, monsoon_onset: "May 30", extreme_events: 8 },
+  1978: { avg_max_temp: 30.8, avg_rainfall: 1230, monsoon_onset: "May 28", extreme_events: 9 },
+  1979: { avg_max_temp: 31.6, avg_rainfall: 890, monsoon_onset: "Jun 16", extreme_events: 12 },
+  1980: { avg_max_temp: 31.1, avg_rainfall: 1140, monsoon_onset: "Jun 1", extreme_events: 8 },
+  1981: { avg_max_temp: 31.0, avg_rainfall: 1080, monsoon_onset: "Jun 5", extreme_events: 7 },
+  1982: { avg_max_temp: 31.5, avg_rainfall: 940, monsoon_onset: "Jun 14", extreme_events: 10 },
+  1983: { avg_max_temp: 31.0, avg_rainfall: 1210, monsoon_onset: "Jun 13", extreme_events: 8 },
+  1984: { avg_max_temp: 31.2, avg_rainfall: 1060, monsoon_onset: "May 31", extreme_events: 7 },
+  1985: { avg_max_temp: 31.4, avg_rainfall: 1010, monsoon_onset: "Jun 9", extreme_events: 9 },
+  1986: { avg_max_temp: 31.5, avg_rainfall: 960, monsoon_onset: "Jun 11", extreme_events: 10 },
+  1987: { avg_max_temp: 32.2, avg_rainfall: 840, monsoon_onset: "Jun 15", extreme_events: 15 },
   1988: { avg_max_temp: 31.3, avg_rainfall: 1270, monsoon_onset: "May 26", extreme_events: 10 },
-  1989: { avg_max_temp: 31.4, avg_rainfall: 1110, monsoon_onset: "Jun 3",  extreme_events: 8  },
-  1990: { avg_max_temp: 31.2, avg_rainfall: 1190, monsoon_onset: "May 19", extreme_events: 9  },
-  1991: { avg_max_temp: 31.6, avg_rainfall: 1030, monsoon_onset: "Jun 8",  extreme_events: 10 },
-  1992: { avg_max_temp: 31.7, avg_rainfall: 1010, monsoon_onset: "Jun 5",  extreme_events: 9  },
-  1993: { avg_max_temp: 31.5, avg_rainfall: 1120, monsoon_onset: "Jun 7",  extreme_events: 8  },
-  1994: { avg_max_temp: 31.4, avg_rainfall: 1200, monsoon_onset: "May 28", extreme_events: 9  },
-  1995: { avg_max_temp: 31.7, avg_rainfall: 1100, monsoon_onset: "Jun 8",  extreme_events: 10 },
-  1996: { avg_max_temp: 31.6, avg_rainfall: 1140, monsoon_onset: "Jun 3",  extreme_events: 9  },
-  1997: { avg_max_temp: 31.3, avg_rainfall: 1150, monsoon_onset: "Jun 9",  extreme_events: 9  },
-  1998: { avg_max_temp: 32.1, avg_rainfall: 1170, monsoon_onset: "Jun 2",  extreme_events: 13 },
+  1989: { avg_max_temp: 31.4, avg_rainfall: 1110, monsoon_onset: "Jun 3", extreme_events: 8 },
+  1990: { avg_max_temp: 31.2, avg_rainfall: 1190, monsoon_onset: "May 19", extreme_events: 9 },
+  1991: { avg_max_temp: 31.6, avg_rainfall: 1030, monsoon_onset: "Jun 8", extreme_events: 10 },
+  1992: { avg_max_temp: 31.7, avg_rainfall: 1010, monsoon_onset: "Jun 5", extreme_events: 9 },
+  1993: { avg_max_temp: 31.5, avg_rainfall: 1120, monsoon_onset: "Jun 7", extreme_events: 8 },
+  1994: { avg_max_temp: 31.4, avg_rainfall: 1200, monsoon_onset: "May 28", extreme_events: 9 },
+  1995: { avg_max_temp: 31.7, avg_rainfall: 1100, monsoon_onset: "Jun 8", extreme_events: 10 },
+  1996: { avg_max_temp: 31.6, avg_rainfall: 1140, monsoon_onset: "Jun 3", extreme_events: 9 },
+  1997: { avg_max_temp: 31.3, avg_rainfall: 1150, monsoon_onset: "Jun 9", extreme_events: 9 },
+  1998: { avg_max_temp: 32.1, avg_rainfall: 1170, monsoon_onset: "Jun 2", extreme_events: 13 },
   1999: { avg_max_temp: 31.8, avg_rainfall: 1060, monsoon_onset: "May 25", extreme_events: 10 },
-  2000: { avg_max_temp: 31.2, avg_rainfall: 1120, monsoon_onset: "Jun 10", extreme_events: 8  },
-  2001: { avg_max_temp: 31.5, avg_rainfall: 1085, monsoon_onset: "Jun 8",  extreme_events: 9  },
-  2002: { avg_max_temp: 32.1, avg_rainfall:  820, monsoon_onset: "Jun 15", extreme_events: 14 },
-  2003: { avg_max_temp: 31.8, avg_rainfall: 1065, monsoon_onset: "Jun 6",  extreme_events: 11 },
-  2004: { avg_max_temp: 32.3, avg_rainfall:  995, monsoon_onset: "Jun 12", extreme_events: 10 },
-  2005: { avg_max_temp: 31.9, avg_rainfall: 1230, monsoon_onset: "Jun 5",  extreme_events: 16 },
-  2006: { avg_max_temp: 32.4, avg_rainfall: 1150, monsoon_onset: "Jun 7",  extreme_events: 13 },
-  2007: { avg_max_temp: 32.0, avg_rainfall: 1185, monsoon_onset: "Jun 4",  extreme_events: 12 },
-  2008: { avg_max_temp: 32.6, avg_rainfall: 1095, monsoon_onset: "Jun 9",  extreme_events: 10 },
-  2009: { avg_max_temp: 33.1, avg_rainfall:  875, monsoon_onset: "Jun 20", extreme_events: 17 },
-  2010: { avg_max_temp: 32.8, avg_rainfall: 1240, monsoon_onset: "Jun 3",  extreme_events: 15 },
-  2011: { avg_max_temp: 32.5, avg_rainfall: 1180, monsoon_onset: "Jun 6",  extreme_events: 12 },
-  2012: { avg_max_temp: 33.2, avg_rainfall:  925, monsoon_onset: "Jun 14", extreme_events: 19 },
-  2013: { avg_max_temp: 32.9, avg_rainfall: 1260, monsoon_onset: "Jun 1",  extreme_events: 22 },
-  2014: { avg_max_temp: 33.4, avg_rainfall:  980, monsoon_onset: "Jun 11", extreme_events: 18 },
-  2015: { avg_max_temp: 33.8, avg_rainfall:  850, monsoon_onset: "Jun 18", extreme_events: 24 },
-  2016: { avg_max_temp: 33.5, avg_rainfall: 1120, monsoon_onset: "Jun 7",  extreme_events: 20 },
-  2017: { avg_max_temp: 33.6, avg_rainfall: 1090, monsoon_onset: "Jun 5",  extreme_events: 21 },
+  2000: { avg_max_temp: 31.2, avg_rainfall: 1120, monsoon_onset: "Jun 10", extreme_events: 8 },
+  2001: { avg_max_temp: 31.5, avg_rainfall: 1085, monsoon_onset: "Jun 8", extreme_events: 9 },
+  2002: { avg_max_temp: 32.1, avg_rainfall: 820, monsoon_onset: "Jun 15", extreme_events: 14 },
+  2003: { avg_max_temp: 31.8, avg_rainfall: 1065, monsoon_onset: "Jun 6", extreme_events: 11 },
+  2004: { avg_max_temp: 32.3, avg_rainfall: 995, monsoon_onset: "Jun 12", extreme_events: 10 },
+  2005: { avg_max_temp: 31.9, avg_rainfall: 1230, monsoon_onset: "Jun 5", extreme_events: 16 },
+  2006: { avg_max_temp: 32.4, avg_rainfall: 1150, monsoon_onset: "Jun 7", extreme_events: 13 },
+  2007: { avg_max_temp: 32.0, avg_rainfall: 1185, monsoon_onset: "Jun 4", extreme_events: 12 },
+  2008: { avg_max_temp: 32.6, avg_rainfall: 1095, monsoon_onset: "Jun 9", extreme_events: 10 },
+  2009: { avg_max_temp: 33.1, avg_rainfall: 875, monsoon_onset: "Jun 20", extreme_events: 17 },
+  2010: { avg_max_temp: 32.8, avg_rainfall: 1240, monsoon_onset: "Jun 3", extreme_events: 15 },
+  2011: { avg_max_temp: 32.5, avg_rainfall: 1180, monsoon_onset: "Jun 6", extreme_events: 12 },
+  2012: { avg_max_temp: 33.2, avg_rainfall: 925, monsoon_onset: "Jun 14", extreme_events: 19 },
+  2013: { avg_max_temp: 32.9, avg_rainfall: 1260, monsoon_onset: "Jun 1", extreme_events: 22 },
+  2014: { avg_max_temp: 33.4, avg_rainfall: 980, monsoon_onset: "Jun 11", extreme_events: 18 },
+  2015: { avg_max_temp: 33.8, avg_rainfall: 850, monsoon_onset: "Jun 18", extreme_events: 24 },
+  2016: { avg_max_temp: 33.5, avg_rainfall: 1120, monsoon_onset: "Jun 7", extreme_events: 20 },
+  2017: { avg_max_temp: 33.6, avg_rainfall: 1090, monsoon_onset: "Jun 5", extreme_events: 21 },
   2018: { avg_max_temp: 34.1, avg_rainfall: 1045, monsoon_onset: "Jun 10", extreme_events: 23 },
-  2019: { avg_max_temp: 33.9, avg_rainfall: 1310, monsoon_onset: "Jun 2",  extreme_events: 28 },
-  2020: { avg_max_temp: 33.7, avg_rainfall: 1175, monsoon_onset: "Jun 4",  extreme_events: 25 },
-  2021: { avg_max_temp: 34.3, avg_rainfall: 1220, monsoon_onset: "Jun 3",  extreme_events: 27 },
-  2022: { avg_max_temp: 34.5, avg_rainfall:  960, monsoon_onset: "Jun 13", extreme_events: 30 },
-  2023: { avg_max_temp: 34.8, avg_rainfall: 1050, monsoon_onset: "Jun 8",  extreme_events: 31 },
-  2024: { avg_max_temp: 35.1, avg_rainfall: 1145, monsoon_onset: "Jun 6",  extreme_events: 33 },
-  2025: { avg_max_temp: 35.4, avg_rainfall: 1170, monsoon_onset: "Jun 4",  extreme_events: 29 }
+  2019: { avg_max_temp: 33.9, avg_rainfall: 1310, monsoon_onset: "Jun 2", extreme_events: 28 },
+  2020: { avg_max_temp: 33.7, avg_rainfall: 1175, monsoon_onset: "Jun 4", extreme_events: 25 },
+  2021: { avg_max_temp: 34.3, avg_rainfall: 1220, monsoon_onset: "Jun 3", extreme_events: 27 },
+  2022: { avg_max_temp: 34.5, avg_rainfall: 960, monsoon_onset: "Jun 13", extreme_events: 30 },
+  2023: { avg_max_temp: 34.8, avg_rainfall: 1050, monsoon_onset: "Jun 8", extreme_events: 31 },
+  2024: { avg_max_temp: 35.1, avg_rainfall: 1145, monsoon_onset: "Jun 6", extreme_events: 33 },
+  2025: { avg_max_temp: 35.4, avg_rainfall: 1170, monsoon_onset: "Jun 4", extreme_events: 29 }
 };
 
-// ── REGION INFO ──
+// ── REGION INFO (Synchronized with MASTER_CITIES) ──
 const REGION_INFO = {
-  all:         { name: "All India",              lat: 22.5,  lon: 82.0,  zoom: 5  },
-  ahmedabad:   { name: "Ahmedabad, Gujarat",     lat: 23.03, lon: 72.58, zoom: 9  },
-  delhi:       { name: "New Delhi",              lat: 28.61, lon: 77.21, zoom: 9  },
-  mumbai:      { name: "Mumbai, Maharashtra",    lat: 19.08, lon: 72.88, zoom: 9  },
-  chennai:     { name: "Chennai, Tamil Nadu",    lat: 13.08, lon: 80.27, zoom: 9  },
-  kolkata:     { name: "Kolkata, West Bengal",   lat: 22.57, lon: 88.36, zoom: 9  },
-  bengaluru:   { name: "Bengaluru, Karnataka",   lat: 12.97, lon: 77.59, zoom: 9  },
-  jaipur:      { name: "Jaipur, Rajasthan",      lat: 26.91, lon: 75.79, zoom: 9  },
-  bhubaneswar: { name: "Bhubaneswar, Odisha",    lat: 20.30, lon: 85.85, zoom: 9  }
+  all: { name: "All India", lat: 22.5000, lon: 79.0000, zoom: 5 },
+  ahmedabad: { name: "Ahmedabad, Gujarat", lat: 23.0225, lon: 72.5714, zoom: 9 },
+  delhi: { name: "New Delhi, NCR", lat: 28.6139, lon: 77.2090, zoom: 9 },
+  mumbai: { name: "Mumbai, Maharashtra", lat: 19.0760, lon: 72.8777, zoom: 9 },
+  chennai: { name: "Chennai, Tamil Nadu", lat: 13.0827, lon: 80.2707, zoom: 9 },
+  kolkata: { name: "Kolkata, West Bengal", lat: 22.5726, lon: 88.3639, zoom: 9 },
+  bengaluru: { name: "Bengaluru, Karnataka", lat: 12.9716, lon: 77.5946, zoom: 9 },
+  jaipur: { name: "Jaipur, Rajasthan", lat: 26.9124, lon: 75.7873, zoom: 9 },
+  bhubaneswar: { name: "Bhubaneswar, Odisha", lat: 20.2961, lon: 85.8245, zoom: 9 }
 };
 
 // ── GRID GENERATION ──
@@ -192,7 +195,7 @@ const REGION_INFO = {
 // (6.5°N–36.5°N, 68°E–98°E)
 function generateGridPredictions() {
   const predictions = [];
-  const latMin = 8,  latMax = 36, latStep = 2;
+  const latMin = 8, latMax = 36, latStep = 2;
   const lonMin = 68, lonMax = 98, lonStep = 2;
 
   for (let lat = latMin; lat <= latMax; lat += latStep) {
@@ -213,15 +216,15 @@ function generateGridPredictions() {
 
 function roughIndiaCheck(lat, lon) {
   // Rough bounding polygon for India mainland + A&N Islands
-  if (lat < 8  || lat > 36)  return false;
-  if (lon < 68 || lon > 97)  return false;
+  if (lat < 8 || lat > 36) return false;
+  if (lon < 68 || lon > 97) return false;
   // Kashmir
-  if (lat > 33 && lon < 74)  return false;
+  if (lat > 33 && lon < 74) return false;
   // Northeast India rough box
   if (lat < 22 && lon > 92 && lat < 20) return false;
   // Exclude Bay of Bengal / Arabian Sea roughly
-  if (lat < 15 && lon > 93)  return false;
-  if (lat < 12 && lon < 74)  return false;
+  if (lat < 15 && lon > 93) return false;
+  if (lat < 12 && lon < 74) return false;
   return true;
 }
 
@@ -248,19 +251,19 @@ function simulateMinTemp(lat, lon) {
 
 function simulateRainfall(lat, lon) {
   // June: Southwest monsoon active over Kerala/Karnataka, dry over NW
-  const isKerala   = lat < 12 && lon < 78;
-  const isKarnataka= lat < 15 && lon < 77;
-  const isGoa      = lat > 15 && lat < 16 && lon < 75;
+  const isKerala = lat < 12 && lon < 78;
+  const isKarnataka = lat < 15 && lon < 77;
+  const isGoa = lat > 15 && lat < 16 && lon < 75;
   const isMaharash = lat > 17 && lat < 22 && lon < 74;
-  const isRajasthan= lat > 24 && lon < 76;
-  const isNE       = lon > 90 && lat > 22;
+  const isRajasthan = lat > 24 && lon < 76;
+  const isNE = lon > 90 && lat > 22;
 
   let rain = 5;
-  if (isKerala)   rain = 40 + Math.random() * 60;
+  if (isKerala) rain = 40 + Math.random() * 60;
   else if (isKarnataka) rain = 25 + Math.random() * 40;
   else if (isGoa) rain = 30 + Math.random() * 50;
   else if (isMaharash) rain = 10 + Math.random() * 30;
-  else if (isNE)  rain = 20 + Math.random() * 40;
+  else if (isNE) rain = 20 + Math.random() * 40;
   else if (isRajasthan) rain = Math.random() * 5;
   else rain = 5 + Math.random() * 15;
 
@@ -279,15 +282,15 @@ const COLOR_SCALES = {
     midLabel: "33.5°C"
   },
   min_temp: {
-    min:  18,  max: 30,
-    stops: ["#4dc3ff","#a78bfa","#e879f9","#f97316","#ef4444"],
+    min: 18, max: 30,
+    stops: ["#4dc3ff", "#a78bfa", "#e879f9", "#f97316", "#ef4444"],
     label: "Min Temp (°C)",
     unit: "°C",
     midLabel: "24°C"
   },
   rainfall: {
-    min:  0,   max: 120,
-    stops: ["#0d1526","#064e3b","#10b981","#00e5cc","#60a5fa","#7c3aed"],
+    min: 0, max: 120,
+    stops: ["#0d1526", "#064e3b", "#10b981", "#00e5cc", "#60a5fa", "#7c3aed"],
     label: "Rainfall (mm)",
     unit: "mm",
     midLabel: "60 mm"
@@ -298,15 +301,15 @@ function getColor(value, scale) {
   const { min, max, stops } = scale;
   const t = Math.max(0, Math.min(1, (value - min) / (max - min)));
   const idx = t * (stops.length - 1);
-  const lo  = Math.floor(idx);
-  const hi  = Math.min(lo + 1, stops.length - 1);
-  const frac= idx - lo;
+  const lo = Math.floor(idx);
+  const hi = Math.min(lo + 1, stops.length - 1);
+  const frac = idx - lo;
 
   const c1 = hexToRgb(stops[lo]);
   const c2 = hexToRgb(stops[hi]);
-  const r  = Math.round(c1.r + (c2.r - c1.r) * frac);
-  const g  = Math.round(c1.g + (c2.g - c1.g) * frac);
-  const b  = Math.round(c1.b + (c2.b - c1.b) * frac);
+  const r = Math.round(c1.r + (c2.r - c1.r) * frac);
+  const g = Math.round(c1.g + (c2.g - c1.g) * frac);
+  const b = Math.round(c1.b + (c2.b - c1.b) * frac);
   return `rgba(${r},${g},${b},0.85)`;
 }
 
@@ -323,49 +326,49 @@ function hexToRgb(hex) {
 
 // ── FORECAST PAGE: 7-day with conditions ──
 const WEATHER_CONDITIONS = [
-  { key: "very_hot",     label: "Very Hot",     icon: "🔥", bgClass: "wx-very-hot"   },
-  { key: "hot",          label: "Hot",          icon: "☀️",  bgClass: "wx-hot"        },
-  { key: "sunny",        label: "Sunny",        icon: "🌤️",  bgClass: "wx-sunny"      },
-  { key: "cloudy",       label: "Cloudy",       icon: "☁️",  bgClass: "wx-cloudy"     },
-  { key: "rain",         label: "Rain",         icon: "🌧️",  bgClass: "wx-rain"       },
-  { key: "heavy_rain",   label: "Heavy Rain",   icon: "⛈️",  bgClass: "wx-heavy-rain" },
-  { key: "thunderstorm", label: "Thunderstorm", icon: "🌩️",  bgClass: "wx-thunder"    },
-  { key: "pleasant",     label: "Pleasant",     icon: "🌈",  bgClass: "wx-pleasant"   },
-  { key: "fog",          label: "Foggy",        icon: "🌫️",  bgClass: "wx-fog"        },
-  { key: "cyclone",      label: "Cyclone Risk", icon: "🌀",  bgClass: "wx-cyclone"    }
+  { key: "very_hot", label: "Very Hot", icon: "🔥", bgClass: "wx-very-hot" },
+  { key: "hot", label: "Hot", icon: "☀️", bgClass: "wx-hot" },
+  { key: "sunny", label: "Sunny", icon: "🌤️", bgClass: "wx-sunny" },
+  { key: "cloudy", label: "Cloudy", icon: "☁️", bgClass: "wx-cloudy" },
+  { key: "rain", label: "Rain", icon: "🌧️", bgClass: "wx-rain" },
+  { key: "heavy_rain", label: "Heavy Rain", icon: "⛈️", bgClass: "wx-heavy-rain" },
+  { key: "thunderstorm", label: "Thunderstorm", icon: "🌩️", bgClass: "wx-thunder" },
+  { key: "pleasant", label: "Pleasant", icon: "🌈", bgClass: "wx-pleasant" },
+  { key: "fog", label: "Foggy", icon: "🌫️", bgClass: "wx-fog" },
+  { key: "cyclone", label: "Cyclone Risk", icon: "🌀", bgClass: "wx-cyclone" }
 ];
 
 function getConditionFromData(maxTemp, rainfall) {
-  if (rainfall > 60)  return WEATHER_CONDITIONS[6]; // thunderstorm
-  if (rainfall > 35)  return WEATHER_CONDITIONS[5]; // heavy rain
-  if (rainfall > 10)  return WEATHER_CONDITIONS[4]; // rain
-  if (maxTemp > 42)   return WEATHER_CONDITIONS[0]; // very hot
-  if (maxTemp > 38)   return WEATHER_CONDITIONS[1]; // hot
-  if (maxTemp > 34)   return WEATHER_CONDITIONS[2]; // sunny
-  if (maxTemp < 30)   return WEATHER_CONDITIONS[7]; // pleasant
+  if (rainfall > 60) return WEATHER_CONDITIONS[6]; // thunderstorm
+  if (rainfall > 35) return WEATHER_CONDITIONS[5]; // heavy rain
+  if (rainfall > 10) return WEATHER_CONDITIONS[4]; // rain
+  if (maxTemp > 42) return WEATHER_CONDITIONS[0]; // very hot
+  if (maxTemp > 38) return WEATHER_CONDITIONS[1]; // hot
+  if (maxTemp > 34) return WEATHER_CONDITIONS[2]; // sunny
+  if (maxTemp < 30) return WEATHER_CONDITIONS[7]; // pleasant
   return WEATHER_CONDITIONS[3]; // cloudy
 }
 
 const FORECAST_7DAY_EXTENDED = (() => {
   const base = new Date();
   base.setHours(0, 0, 0, 0);
-  const maxBase  = [37.4, 38.1, 39.0, 38.5, 36.8, 35.2, 34.9];
-  const minBase  = [24.8, 25.3, 26.1, 25.7, 24.0, 23.5, 23.2];
-  const rainBase = [18.2,  0.0,  2.4, 35.6, 12.0, 46.8,  8.1];
-  const humBase  = [68,    62,   58,   75,   71,   82,    65  ];
-  const windBase = [12,    18,   14,    9,   22,   28,    16  ];
+  const maxBase = [37.4, 38.1, 39.0, 38.5, 36.8, 35.2, 34.9];
+  const minBase = [24.8, 25.3, 26.1, 25.7, 24.0, 23.5, 23.2];
+  const rainBase = [18.2, 0.0, 2.4, 35.6, 12.0, 46.8, 8.1];
+  const humBase = [68, 62, 58, 75, 71, 82, 65];
+  const windBase = [12, 18, 14, 9, 22, 28, 16];
   return Array.from({ length: 7 }, (_, i) => {
     const d = new Date(base);
     d.setDate(base.getDate() + i);
     const cond = getConditionFromData(maxBase[i], rainBase[i]);
     return {
-      date:      d,
+      date: d,
       dateLabel: d.toLocaleDateString("en-IN", { weekday: "short", month: "short", day: "numeric" }),
-      dateISO:   d.toISOString().split("T")[0],
-      max_temp:  maxBase[i],
-      min_temp:  minBase[i],
-      rainfall:  rainBase[i],
-      humidity:  humBase[i],
+      dateISO: d.toISOString().split("T")[0],
+      max_temp: maxBase[i],
+      min_temp: minBase[i],
+      rainfall: rainBase[i],
+      humidity: humBase[i],
       wind_speed: windBase[i],
       condition: cond
     };
@@ -374,51 +377,52 @@ const FORECAST_7DAY_EXTENDED = (() => {
 
 // ── MASTER CITIES & REGIONAL COORDINATES REGISTRY (MAPPED FROM LAT_LON_MAPPED_TABLE) ──
 const MASTER_CITIES = {
-  all:           { name: "All India (Average)",                  state: "All India",        lat: 20.59, lon: 78.96, offsets: { max: 0.0,  min: 0.0,   rain: 0.0,   hum: 0  }, desc: "All-India regional average climate conditions" },
-  ahmedabad:     { name: "Ahmedabad, Gujarat",                  state: "Gujarat",          lat: 23.03, lon: 72.58, offsets: { max: -5.0, min: 0.5,   rain: 8.0,   hum: -5 }, desc: "Western plains — warm to hot with convective showers" },
-  delhi:         { name: "New Delhi, NCR",                      state: "NCT of Delhi",     lat: 28.61, lon: 77.21, offsets: { max: 3.0,  min: 1.5,   rain: -5.0,  hum: -8 }, desc: "Northern plains — hot dry conditions and heat wave risk" },
-  mumbai:        { name: "Mumbai, Maharashtra",                 state: "Maharashtra",      lat: 19.08, lon: 72.88, offsets: { max: -8.0, min: 0.0,   rain: 55.0,  hum: 15 }, desc: "Konkan coast — active southwest monsoon precipitation" },
-  chennai:       { name: "Chennai, Tamil Nadu",                 state: "Tamil Nadu",       lat: 13.08, lon: 80.27, offsets: { max: -3.0, min: 1.0,   rain: 15.0,  hum: 10 }, desc: "Coromandel coast — warm and humid with coastal showers" },
-  kolkata:       { name: "Kolkata, West Bengal",                state: "West Bengal",      lat: 22.57, lon: 88.36, offsets: { max: -4.0, min: 0.5,   rain: 35.0,  hum: 12 }, desc: "Gangetic delta — humid with frequent thundershowers" },
-  bengaluru:     { name: "Bengaluru, Karnataka",                state: "Karnataka",        lat: 12.97, lon: 77.59, offsets: { max: -7.0, min: -3.0,  rain: 22.0,  hum: 5  }, desc: "Deccan plateau — pleasant with afternoon thundershowers" },
-  jaipur:        { name: "Jaipur, Rajasthan",                   state: "Rajasthan",        lat: 26.91, lon: 75.79, offsets: { max: 4.0,  min: 1.0,   rain: -15.0, hum: -12}, desc: "Arid northwest — severe heat wave conditions" },
-  bhubaneswar:   { name: "Bhubaneswar, Odisha",                 state: "Odisha",           lat: 20.30, lon: 85.85, offsets: { max: -5.0, min: 0.0,   rain: 45.0,  hum: 14 }, desc: "Eastern coast — active monsoon depression & coastal rain" },
-  srinagar:      { name: "Srinagar, Jammu & Kashmir",           state: "Jammu & Kashmir",  lat: 34.08, lon: 74.79, offsets: { max: -16.0,min: -16.0, rain: -10.0, hum: -15}, desc: "Kashmir valley — cold wave conditions and valley frost" },
-  shimla:        { name: "Shimla, Himachal Pradesh",            state: "Himachal Pradesh", lat: 31.10, lon: 77.17, offsets: { max: -12.0,min: -12.0, rain: 15.0,  hum: -5 }, desc: "Himalayan foothills — cool, pleasant with mountain showers" },
-  dehradun:      { name: "Dehradun, Uttarakhand",              state: "Uttarakhand",      lat: 30.31, lon: 78.03, offsets: { max: -8.0, min: -8.0,  rain: 25.0,  hum: 0  }, desc: "Doon valley — moderate temperatures with heavy rain risk" },
-  amritsar:      { name: "Amritsar / Ludhiana, Punjab",         state: "Punjab",           lat: 31.63, lon: 74.87, offsets: { max: 2.0,  min: 1.0,   rain: -8.0,  hum: -10}, desc: "Punjab plains — hot summer transitioning to monsoon" },
-  gurugram:      { name: "Gurugram / Ambala, Haryana",          state: "Haryana",          lat: 28.45, lon: 77.02, offsets: { max: 2.5,  min: 1.2,   rain: -6.0,  hum: -8 }, desc: "NCR boundary — warm to hot conditions" },
-  lucknow:       { name: "Lucknow, Uttar Pradesh",              state: "Uttar Pradesh",    lat: 26.84, lon: 80.94, offsets: { max: 1.0,  min: 0.5,   rain: 12.0,  hum: 2  }, desc: "Central UP plains — warm with pre-monsoon showers" },
-  patna:         { name: "Patna, Bihar",                        state: "Bihar",            lat: 25.59, lon: 85.13, offsets: { max: 0.0,  min: 0.0,   rain: 20.0,  hum: 5  }, desc: "Gangetic plains — warm and humid with active rain" },
-  ranchi:        { name: "Ranchi, Jharkhand",                   state: "Jharkhand",        lat: 23.34, lon: 85.30, offsets: { max: -2.0, min: -1.0,  rain: 28.0,  hum: 8  }, desc: "Chota Nagpur plateau — pleasant climate with rainfall" },
-  bhopal:        { name: "Bhopal, Madhya Pradesh",              state: "Madhya Pradesh",   lat: 23.25, lon: 77.41, offsets: { max: 1.5,  min: 0.5,   rain: 5.0,   hum: -2 }, desc: "Central plateau — warm weather with scattered rain" },
-  raipur:        { name: "Raipur, Chhattisgarh",                state: "Chhattisgarh",     lat: 21.25, lon: 81.62, offsets: { max: -1.0, min: -0.5,  rain: 30.0,  hum: 10 }, desc: "Mahanadi basin — active monsoon rainfall" },
-  guwahati:      { name: "Guwahati, Assam",                     state: "Assam",            lat: 26.14, lon: 91.73, offsets: { max: -7.0, min: -3.0,  rain: 85.0,  hum: 20 }, desc: "Brahmaputra valley — heavy torrential monsoon rain" },
-  shillong:      { name: "Shillong, Meghalaya",                 state: "Meghalaya",        lat: 25.57, lon: 91.88, offsets: { max: -12.0,min: -6.0,  rain: 95.0,  hum: 22 }, desc: "Khasi hills — extreme precipitation and cool climate" },
-  kohima:        { name: "Kohima, Nagaland",                    state: "Nagaland",         lat: 25.67, lon: 94.11, offsets: { max: -10.0,min: -5.0,  rain: 70.0,  hum: 18 }, desc: "Naga hills — high rainfall and cool weather" },
-  imphal:        { name: "Imphal, Manipur",                     state: "Manipur",          lat: 24.81, lon: 93.94, offsets: { max: -9.0, min: -4.0,  rain: 65.0,  hum: 16 }, desc: "Imphal valley — moderate temperatures with heavy rain" },
-  aizawl:        { name: "Aizawl, Mizoram",                     state: "Mizoram",          lat: 23.73, lon: 92.72, offsets: { max: -9.0, min: -4.0,  rain: 68.0,  hum: 17 }, desc: "Mizo hills — heavy monsoon rainfall" },
-  agartala:      { name: "Agartala, Tripura",                   state: "Tripura",          lat: 23.83, lon: 91.28, offsets: { max: -5.0, min: -1.0,  rain: 60.0,  hum: 15 }, desc: "Tripura plains — warm and humid with active showers" },
-  itanagar:      { name: "Itanagar, Arunachal Pradesh",         state: "Arunachal Pradesh",lat: 27.08, lon: 93.60, offsets: { max: -11.0,min: -5.0,  rain: 75.0,  hum: 18 }, desc: "Eastern Himalayas — cool with heavy precipitation" },
-  gangtok:       { name: "Gangtok, Sikkim",                     state: "Sikkim",           lat: 27.33, lon: 88.61, offsets: { max: -14.0,min: -8.0,  rain: 60.0,  hum: 12 }, desc: "Sikkim Himalayas — cold wave and high rainfall" },
-  panaji:        { name: "Panaji, Goa",                         state: "Goa",              lat: 15.49, lon: 73.82, offsets: { max: -7.0, min: -1.0,  rain: 65.0,  hum: 16 }, desc: "Goa coast — torrential monsoon downpours" },
-  kochi:         { name: "Kochi / Thiruvananthapuram, Kerala",  state: "Kerala",           lat: 9.93,  lon: 76.26, offsets: { max: -9.0, min: -2.0,  rain: 75.0,  hum: 18 }, desc: "Malabar coast — heavy monsoon rainfall" },
-  visakhapatnam: { name: "Visakhapatnam, Andhra Pradesh",       state: "Andhra Pradesh",   lat: 17.68, lon: 83.21, offsets: { max: 1.0,  min: 0.0,   rain: 18.0,  hum: 10 }, desc: "Northern Andhra coast — warm and humid" },
-  hyderabad:     { name: "Hyderabad, Telangana",                state: "Telangana",        lat: 17.38, lon: 78.48, offsets: { max: 2.0,  min: 0.5,   rain: 8.0,   hum: 0  }, desc: "Telangana plateau — warm conditions with scattered showers" },
-  puducherry:    { name: "Puducherry UT",                       state: "Puducherry",       lat: 11.94, lon: 79.81, offsets: { max: -2.0, min: 0.0,   rain: 20.0,  hum: 12 }, desc: "Coastal UT — warm and humid weather" },
-  chandigarh:    { name: "Chandigarh UT",                       state: "Chandigarh",       lat: 30.73, lon: 76.78, offsets: { max: 2.0,  min: 1.0,   rain: -5.0,  hum: -8 }, desc: "Shivalik foothills — warm summer with pre-monsoon rain" },
-  portblair:     { name: "Port Blair, Andaman & Nicobar",       state: "Andaman & Nicobar",lat: 11.62, lon: 92.72, offsets: { max: -6.0, min: -1.0,  rain: 68.0,  hum: 16 }, desc: "Bay of Bengal Islands — tropical marine monsoon" },
-  kavaratti:     { name: "Kavaratti, Lakshadweep",              state: "Lakshadweep",      lat: 10.56, lon: 72.64, offsets: { max: -7.0, min: -1.0,  rain: 74.0,  hum: 18 }, desc: "Arabian Sea Atolls — tropical island rainfall" },
-  surat:         { name: "Surat, Gujarat",                      state: "Gujarat",          lat: 21.17, lon: 72.83, offsets: { max: -4.0, min: 0.0,   rain: 25.0,  hum: 8  }, desc: "South Gujarat coast — humid with active rain" },
-  pune:          { name: "Pune, Maharashtra",                   state: "Maharashtra",      lat: 18.52, lon: 73.85, offsets: { max: -6.0, min: -2.0,  rain: 30.0,  hum: 6  }, desc: "Sahyadri eastern slopes — pleasant monsoon weather" },
-  nagpur:        { name: "Nagpur, Maharashtra",                 state: "Maharashtra",      lat: 21.14, lon: 79.08, offsets: { max: 1.0,  min: 0.5,   rain: 15.0,  hum: 2  }, desc: "Vidarbha region — warm climate with pre-monsoon showers" },
-  indore:        { name: "Indore, Madhya Pradesh",              state: "Madhya Pradesh",   lat: 22.71, lon: 75.85, offsets: { max: 0.0,  min: 0.0,   rain: 8.0,   hum: 0  }, desc: "Malwa plateau — pleasant climate" },
-  agra:          { name: "Agra, Uttar Pradesh",                 state: "Uttar Pradesh",    lat: 27.17, lon: 78.00, offsets: { max: 3.0,  min: 1.5,   rain: -4.0,  hum: -6 }, desc: "Yamuna basin — hot summer conditions" },
-  varanasi:      { name: "Varanasi, Uttar Pradesh",             state: "Uttar Pradesh",    lat: 25.31, lon: 82.97, offsets: { max: 1.5,  min: 0.5,   rain: 15.0,  hum: 4  }, desc: "Purvanchal region — warm and humid" },
-  jaisalmer:     { name: "Jaisalmer, Rajasthan",                state: "Rajasthan",        lat: 26.91, lon: 70.90, offsets: { max: 6.0,  min: 2.0,   rain: -18.0, hum: -15}, desc: "Thar desert — extreme heat wave and dry weather" },
-  jodhpur:       { name: "Jodhpur, Rajasthan",                  state: "Rajasthan",        lat: 26.23, lon: 73.02, offsets: { max: 5.0,  min: 1.8,   rain: -14.0, hum: -12}, desc: "Marwar region — intense heat wave conditions" },
-  coimbatore:    { name: "Coimbatore, Tamil Nadu",              state: "Tamil Nadu",       lat: 11.01, lon: 76.95, offsets: { max: -5.0, min: -2.0,  rain: 18.0,  hum: 4  }, desc: "Kongu region — pleasant elevated weather" },
-  madurai:       { name: "Madurai, Tamil Nadu",                 state: "Tamil Nadu",       lat: 9.92,  lon: 78.11, offsets: { max: -1.0, min: 0.5,   rain: 12.0,  hum: 6  }, desc: "Southern Tamil Nadu plains — warm climate" }
+  all: { name: "All India", state: "All India", lat: 22.5000, lon: 79.0000, offsets: { max: 0.0, min: 0.0, rain: 0.0, hum: 0 }, desc: "National forecast coverage" },
+  ahmedabad: { name: "Ahmedabad, Gujarat", state: "Gujarat", lat: 23.0225, lon: 72.5714, offsets: { max: -5.0, min: 0.5, rain: 8.0, hum: -5 }, desc: "Western plains — warm to hot with convective showers" },
+  delhi: { name: "New Delhi, NCR", state: "NCT of Delhi", lat: 28.6139, lon: 77.2090, offsets: { max: 3.0, min: 1.5, rain: -5.0, hum: -8 }, desc: "Northern plains — hot dry conditions and heat wave risk" },
+  mumbai: { name: "Mumbai, Maharashtra", state: "Maharashtra", lat: 19.0760, lon: 72.8777, offsets: { max: -8.0, min: 0.0, rain: 55.0, hum: 15 }, desc: "Konkan coast — active southwest monsoon precipitation" },
+  chennai: { name: "Chennai, Tamil Nadu", state: "Tamil Nadu", lat: 13.0827, lon: 80.2707, offsets: { max: -3.0, min: 1.0, rain: 15.0, hum: 10 }, desc: "Coromandel coast — warm and humid with coastal showers" },
+  kolkata: { name: "Kolkata, West Bengal", state: "West Bengal", lat: 22.5726, lon: 88.3639, offsets: { max: -4.0, min: 0.5, rain: 35.0, hum: 12 }, desc: "Gangetic delta — humid with frequent thundershowers" },
+  bengaluru: { name: "Bengaluru, Karnataka", state: "Karnataka", lat: 12.9716, lon: 77.5946, offsets: { max: -7.0, min: -3.0, rain: 22.0, hum: 5 }, desc: "Deccan plateau — pleasant with afternoon thundershowers" },
+  jaipur: { name: "Jaipur, Rajasthan", state: "Rajasthan", lat: 26.9124, lon: 75.7873, offsets: { max: 4.0, min: 1.0, rain: -15.0, hum: -12 }, desc: "Arid northwest — severe heat wave conditions" },
+  bhubaneswar: { name: "Bhubaneswar, Odisha", state: "Odisha", lat: 20.2961, lon: 85.8245, offsets: { max: -5.0, min: 0.0, rain: 45.0, hum: 14 }, desc: "Eastern coast — active monsoon depression & coastal rain" },
+  srinagar: { name: "Srinagar, Jammu & Kashmir", state: "Jammu & Kashmir", lat: 34.08, lon: 74.79, offsets: { max: -16.0, min: -16.0, rain: -10.0, hum: -15 }, desc: "Kashmir valley — cold wave conditions and valley frost" },
+  shimla: { name: "Shimla, Himachal Pradesh", state: "Himachal Pradesh", lat: 31.10, lon: 77.17, offsets: { max: -12.0, min: -12.0, rain: 15.0, hum: -5 }, desc: "Himalayan foothills — cool, pleasant with mountain showers" },
+  dehradun: { name: "Dehradun, Uttarakhand", state: "Uttarakhand", lat: 30.31, lon: 78.03, offsets: { max: -8.0, min: -8.0, rain: 25.0, hum: 0 }, desc: "Doon valley — moderate temperatures with heavy rain risk" },
+  amritsar: { name: "Amritsar, Punjab", state: "Punjab", lat: 31.63, lon: 74.87, offsets: { max: 2.0, min: 1.0, rain: -8.0, hum: -10 }, desc: "Punjab plains — hot summer transitioning to monsoon" },
+  gurugram: { name: "Gurugram, Haryana", state: "Haryana", lat: 28.45, lon: 77.02, offsets: { max: 2.5, min: 1.2, rain: -6.0, hum: -8 }, desc: "NCR boundary — warm to hot conditions" },
+  lucknow: { name: "Lucknow, Uttar Pradesh", state: "Uttar Pradesh", lat: 26.84, lon: 80.94, offsets: { max: 1.0, min: 0.5, rain: 12.0, hum: 2 }, desc: "Central UP plains — warm with pre-monsoon showers" },
+  patna: { name: "Patna, Bihar", state: "Bihar", lat: 25.59, lon: 85.13, offsets: { max: 0.0, min: 0.0, rain: 20.0, hum: 5 }, desc: "Gangetic plains — warm and humid with active rain" },
+  ranchi: { name: "Ranchi, Jharkhand", state: "Jharkhand", lat: 23.34, lon: 85.30, offsets: { max: -2.0, min: -1.0, rain: 28.0, hum: 8 }, desc: "Chota Nagpur plateau — pleasant climate with rainfall" },
+  bhopal: { name: "Bhopal, Madhya Pradesh", state: "Madhya Pradesh", lat: 23.25, lon: 77.41, offsets: { max: 1.5, min: 0.5, rain: 5.0, hum: -2 }, desc: "Central plateau — warm weather with scattered rain" },
+  raipur: { name: "Raipur, Chhattisgarh", state: "Chhattisgarh", lat: 21.25, lon: 81.62, offsets: { max: -1.0, min: -0.5, rain: 30.0, hum: 10 }, desc: "Mahanadi basin — active monsoon rainfall" },
+  guwahati: { name: "Guwahati, Assam", state: "Assam", lat: 26.14, lon: 91.73, offsets: { max: -7.0, min: -3.0, rain: 85.0, hum: 20 }, desc: "Brahmaputra valley — heavy torrential monsoon rain" },
+  shillong: { name: "Shillong, Meghalaya", state: "Meghalaya", lat: 25.57, lon: 91.88, offsets: { max: -12.0, min: -6.0, rain: 95.0, hum: 22 }, desc: "Khasi hills — extreme precipitation and cool climate" },
+  kohima: { name: "Kohima, Nagaland", state: "Nagaland", lat: 25.67, lon: 94.11, offsets: { max: -10.0, min: -5.0, rain: 70.0, hum: 18 }, desc: "Naga hills — high rainfall and cool weather" },
+  imphal: { name: "Imphal, Manipur", state: "Manipur", lat: 24.81, lon: 93.94, offsets: { max: -9.0, min: -4.0, rain: 65.0, hum: 16 }, desc: "Imphal valley — moderate temperatures with heavy rain" },
+  aizawl: { name: "Aizawl, Mizoram", state: "Mizoram", lat: 23.73, lon: 92.72, offsets: { max: -9.0, min: -4.0, rain: 68.0, hum: 17 }, desc: "Mizo hills — heavy monsoon rainfall" },
+  agartala: { name: "Agartala, Tripura", state: "Tripura", lat: 23.83, lon: 91.28, offsets: { max: -5.0, min: -1.0, rain: 60.0, hum: 15 }, desc: "Tripura plains — warm and humid with active showers" },
+  itanagar: { name: "Itanagar, Arunachal Pradesh", state: "Arunachal Pradesh", lat: 27.08, lon: 93.60, offsets: { max: -11.0, min: -5.0, rain: 75.0, hum: 18 }, desc: "Eastern Himalayas — cool with heavy precipitation" },
+  gangtok: { name: "Gangtok, Sikkim", state: "Sikkim", lat: 27.33, lon: 88.61, offsets: { max: -14.0, min: -8.0, rain: 60.0, hum: 12 }, desc: "Sikkim Himalayas — cold wave and high rainfall" },
+  panaji: { name: "Panaji, Goa", state: "Goa", lat: 15.49, lon: 73.82, offsets: { max: -7.0, min: -1.0, rain: 65.0, hum: 16 }, desc: "Goa coast — torrential monsoon downpours" },
+  kochi: { name: "Kochi, Kerala", state: "Kerala", lat: 9.93, lon: 76.26, offsets: { max: -9.0, min: -2.0, rain: 75.0, hum: 18 }, desc: "Malabar coast — heavy monsoon rainfall" },
+  visakhapatnam: { name: "Visakhapatnam, Andhra Pradesh", state: "Andhra Pradesh", lat: 17.68, lon: 83.21, offsets: { max: 1.0, min: 0.0, rain: 18.0, hum: 10 }, desc: "Northern Andhra coast — warm and humid" },
+  hyderabad: { name: "Hyderabad, Telangana", state: "Telangana", lat: 17.3850, lon: 78.4867, offsets: { max: 2.0, min: 0.5, rain: 8.0, hum: 0 }, desc: "Telangana plateau — warm conditions with scattered showers" },
+  puducherry: { name: "Puducherry UT", state: "Puducherry", lat: 11.94, lon: 79.81, offsets: { max: -2.0, min: 0.0, rain: 20.0, hum: 12 }, desc: "Coastal UT — warm and humid weather" },
+  chandigarh: { name: "Chandigarh UT", state: "Chandigarh", lat: 30.73, lon: 76.78, offsets: { max: 2.0, min: 1.0, rain: -5.0, hum: -8 }, desc: "Shivalik foothills — warm summer with pre-monsoon rain" },
+  portblair: { name: "Port Blair, Andaman & Nicobar", state: "Andaman & Nicobar", lat: 11.62, lon: 92.72, offsets: { max: -6.0, min: -1.0, rain: 68.0, hum: 16 }, desc: "Bay of Bengal Islands — tropical marine monsoon" },
+  kavaratti: { name: "Kavaratti, Lakshadweep", state: "Lakshadweep", lat: 10.56, lon: 72.64, offsets: { max: -7.0, min: -1.0, rain: 74.0, hum: 18 }, desc: "Arabian Sea Atolls — tropical island rainfall" },
+  surat: { name: "Surat, Gujarat", state: "Gujarat", lat: 21.17, lon: 72.83, offsets: { max: -4.0, min: 0.0, rain: 25.0, hum: 8 }, desc: "South Gujarat coast — humid with active rain" },
+  pune: { name: "Pune, Maharashtra", state: "Maharashtra", lat: 18.5204, lon: 73.8567, offsets: { max: -6.0, min: -2.0, rain: 30.0, hum: 6 }, desc: "Sahyadri eastern slopes — pleasant monsoon weather" },
+  nagpur: { name: "Nagpur, Maharashtra", state: "Maharashtra", lat: 21.1458, lon: 79.0882, offsets: { max: 1.0, min: 0.5, rain: 15.0, hum: 2 }, desc: "Vidarbha region — warm climate with pre-monsoon showers" },
+  solapur: { name: "Solapur, Maharashtra", state: "Maharashtra", lat: 17.6599, lon: 75.9064 },
+  indore: { name: "Indore, Madhya Pradesh", state: "Madhya Pradesh", lat: 22.71, lon: 75.85, offsets: { max: 0.0, min: 0.0, rain: 8.0, hum: 0 }, desc: "Malwa plateau — pleasant climate" },
+  agra: { name: "Agra, Uttar Pradesh", state: "Uttar Pradesh", lat: 27.17, lon: 78.00, offsets: { max: 3.0, min: 1.5, rain: -4.0, hum: -6 }, desc: "Yamuna basin — hot summer conditions" },
+  varanasi: { name: "Varanasi, Uttar Pradesh", state: "Uttar Pradesh", lat: 25.31, lon: 82.97, offsets: { max: 1.5, min: 0.5, rain: 15.0, hum: 4 }, desc: "Purvanchal region — warm and humid" },
+  jaisalmer: { name: "Jaisalmer, Rajasthan", state: "Rajasthan", lat: 26.91, lon: 70.90, offsets: { max: 6.0, min: 2.0, rain: -18.0, hum: -15 }, desc: "Thar desert — extreme heat wave and dry weather" },
+  jodhpur: { name: "Jodhpur, Rajasthan", state: "Rajasthan", lat: 26.23, lon: 73.02, offsets: { max: 5.0, min: 1.8, rain: -14.0, hum: -12 }, desc: "Marwar region — intense heat wave conditions" },
+  coimbatore: { name: "Coimbatore, Tamil Nadu", state: "Tamil Nadu", lat: 11.01, lon: 76.95, offsets: { max: -5.0, min: -2.0, rain: 18.0, hum: 4 }, desc: "Kongu region — pleasant elevated weather" },
+  madurai: { name: "Madurai, Tamil Nadu", state: "Tamil Nadu", lat: 9.92, lon: 78.11, offsets: { max: -1.0, min: 0.5, rain: 12.0, hum: 6 }, desc: "Southern Tamil Nadu plains — warm climate" }
 };
 
 // ── CITY-SPECIFIC FORECAST DATA ──
@@ -668,8 +672,9 @@ function getCityWeeklyTrend(cityKey) {
 let REAL_MODEL_DATA = null;
 let REAL_WHATIF_DATA = null;
 let REAL_METRICS_DATA = null;
-let REAL_TREND_DATA = null;
 let REAL_RAINFALL_METRICS = null;
+let REAL_INSAT_VALIDATION = null;
+let REAL_TREND_DATA = null;
 let REAL_SEASONAL_METRICS = null;
 
 async function fetchJsonWithFallbacks(filename) {
@@ -688,75 +693,59 @@ async function fetchJsonWithFallbacks(filename) {
       if (res && res.ok) {
         return await res.json();
       }
-    } catch (e) {}
+    } catch (e) { }
   }
   return null;
 }
 
-async function fetchLiveOpenMeteoToday(lat = 22.5, lon = 79.0) {
-  try {
-    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,relative_humidity_2m_max&past_days=1&forecast_days=7&timezone=Asia/Kolkata`;
-    const res = await fetch(url);
-    if (!res || !res.ok) return null;
-    const data = await res.json();
-    if (!data.daily || !data.daily.time || data.daily.time.length < 8) return null;
+const WMO_WEATHER_MAP = {
+  0: { text: "Clear Sky", icon: "☀️" },
+  1: { text: "Mainly Clear", icon: "🌤️" },
+  2: { text: "Partly Cloudy", icon: "⛅" },
+  3: { text: "Overcast", icon: "☁️" },
+  45: { text: "Fog", icon: "🌫️" },
+  48: { text: "Rime Fog", icon: "🌫️" },
+  51: { text: "Light Drizzle", icon: "🌦️" },
+  53: { text: "Moderate Drizzle", icon: "🌦️" },
+  55: { text: "Dense Drizzle", icon: "🌧️" },
+  56: { text: "Light Freezing Drizzle", icon: "🌧️" },
+  57: { text: "Dense Freezing Drizzle", icon: "🌧️" },
+  61: { text: "Slight Rain", icon: "🌦️" },
+  63: { text: "Moderate Rain", icon: "🌧️" },
+  65: { text: "Heavy Rain", icon: "⛈️" },
+  66: { text: "Light Freezing Rain", icon: "🌧️" },
+  67: { text: "Heavy Freezing Rain", icon: "🌧️" },
+  71: { text: "Slight Snow", icon: "❄️" },
+  73: { text: "Moderate Snow", icon: "❄️" },
+  75: { text: "Heavy Snow", icon: "❄️" },
+  77: { text: "Snow Grains", icon: "❄️" },
+  80: { text: "Slight Rain Showers", icon: "🌦️" },
+  81: { text: "Moderate Rain Showers", icon: "🌧️" },
+  82: { text: "Violent Rain Showers", icon: "⛈️" },
+  85: { text: "Light Snow Showers", icon: "❄️" },
+  86: { text: "Heavy Snow Showers", icon: "❄️" },
+  95: { text: "Thunderstorm", icon: "⛈️" },
+  96: { text: "Thunderstorm w/ Hail", icon: "⛈️" },
+  99: { text: "Severe Thunderstorm", icon: "⛈️" }
+};
 
-    // index 0 = yesterday, index 1 = today, indices 1..7 = 7-day forecast starting today
-    const d = data.daily;
-    const todayMax = +Number(d.temperature_2m_max[1]).toFixed(1);
-    const todayMin = +Number(d.temperature_2m_min[1]).toFixed(1);
-    const todayRain = +Math.max(0, Number(d.precipitation_sum[1])).toFixed(1);
-    const todayHum = Math.round(Number(d.relative_humidity_2m_max[1] ?? 65));
-
-    const yestMax = +Number(d.temperature_2m_max[0]).toFixed(1);
-    const yestMin = +Number(d.temperature_2m_min[0]).toFixed(1);
-    const yestRain = +Math.max(0, Number(d.precipitation_sum[0])).toFixed(1);
-    const yestHum = Math.round(Number(d.relative_humidity_2m_max[0] ?? 65));
-
-    const forecast7 = [];
-    for (let i = 1; i <= 7; i++) {
-      const dt = new Date(d.time[i] + "T00:00:00");
-      forecast7.push({
-        date: dt.toLocaleDateString("en-IN", { day: "numeric", month: "short" }),
-        isoDate: d.time[i],
-        max_temp: +Number(d.temperature_2m_max[i]).toFixed(1),
-        min_temp: +Number(d.temperature_2m_min[i]).toFixed(1),
-        rainfall: +Math.max(0, Number(d.precipitation_sum[i])).toFixed(1),
-        humidity: Math.round(Number(d.relative_humidity_2m_max[i] ?? 65))
-      });
-    }
-
-    return {
-      date: d.time[1],
-      summary: {
-        max_temp: todayMax,
-        min_temp: todayMin,
-        rainfall_24h: todayRain,
-        humidity: todayHum
-      },
-      deltas: {
-        max_delta: +(todayMax - yestMax).toFixed(1),
-        min_delta: +(todayMin - yestMin).toFixed(1),
-        rain_delta: +(todayRain - yestRain).toFixed(1),
-        hum_delta: Math.round(todayHum - yestHum)
-      },
-      forecast7
-    };
-  } catch (e) {
-    return null;
-  }
+function getRegionMeta(cityKey) {
+  if (!cityKey) return MASTER_CITIES.all;
+  return (typeof MASTER_CITIES !== "undefined" && MASTER_CITIES[cityKey])
+    ? MASTER_CITIES[cityKey]
+    : (typeof REGION_INFO !== "undefined" && REGION_INFO[cityKey]) ? REGION_INFO[cityKey] : null;
 }
 
 async function loadRealModelData() {
   try {
-    const [pred, whatif, metrics, trends, rainMetrics, seasonalMetrics, live] = await Promise.all([
+    const [pred, whatif, metrics, rainMetrics, insatVal, trends, seasonalMetrics] = await Promise.all([
       fetchJsonWithFallbacks('sample_prediction.json'),
       fetchJsonWithFallbacks('whatif_precomputed.json'),
       fetchJsonWithFallbacks('model_metrics_v2.json'),
-      fetchJsonWithFallbacks('trend_summary.json'),
       fetchJsonWithFallbacks('rainfall_metrics.json'),
-      fetchJsonWithFallbacks('seasonal_metrics.json'),
-      fetchLiveOpenMeteoToday(22.5, 79.0)
+      fetchJsonWithFallbacks('insat_validation_report.json'),
+      fetchJsonWithFallbacks('trend_summary.json'),
+      fetchJsonWithFallbacks('seasonal_metrics.json')
     ]);
 
     if (pred) {
@@ -779,25 +768,20 @@ async function loadRealModelData() {
       CLIMATE_DATA.is_live_api = false;
     }
 
-    // Override with genuine live today + yesterday + 7-day data from Open-Meteo when reachable
-    if (live) {
-      CLIMATE_DATA.date = live.date;
-      CLIMATE_DATA.is_live_api = true;
-      CLIMATE_DATA.all_india_summary = live.summary;
-      CLIMATE_DATA.yesterday_deltas = live.deltas;
-      if (Array.isArray(FORECAST_7DAY) && live.forecast7.length === 7) {
-        for (let i = 0; i < 7; i++) {
-          FORECAST_7DAY[i] = live.forecast7[i];
-        }
-      }
-    }
-
     if (whatif) {
       REAL_WHATIF_DATA = whatif;
     }
 
     if (metrics) {
       REAL_METRICS_DATA = metrics;
+    }
+
+    if (rainMetrics) {
+      REAL_RAINFALL_METRICS = rainMetrics;
+    }
+
+    if (insatVal) {
+      REAL_INSAT_VALIDATION = insatVal;
     }
 
     if (trends) {
@@ -853,10 +837,13 @@ function updateStateWeatherFromGrid(grid) {
 }
 
 function getCityModelValues(cityKey) {
-  // 1. Direct match from REAL_MODEL_DATA city_predictions dictionary
+  const key = cityKey || "all";
+  const meta = getRegionMeta(key);
+
+  // Direct match from REAL_MODEL_DATA city_predictions (LightGBM/XGBoost ML snapshot)
   if (typeof REAL_MODEL_DATA !== 'undefined' && REAL_MODEL_DATA && REAL_MODEL_DATA.city_predictions) {
-    if (cityKey && REAL_MODEL_DATA.city_predictions[cityKey]) {
-      const p = REAL_MODEL_DATA.city_predictions[cityKey];
+    if (key && REAL_MODEL_DATA.city_predictions[key]) {
+      const p = REAL_MODEL_DATA.city_predictions[key];
       return {
         maxTemp: +p.max_temp.toFixed(1),
         minTemp: +p.min_temp.toFixed(1),
@@ -864,113 +851,46 @@ function getCityModelValues(cityKey) {
         humidity: p.humidity || 60,
         gridLat: p.nearest_lat || p.lat,
         gridLon: p.nearest_lon || p.lon,
-        source: `LightGBM AI Inference Engine (${p.city})`
+        source: `LightGBM/XGBoost Snapshot (${p.city})`
       };
     }
   }
 
-  // If city is 'all' or empty, use All India summary
-  if (!cityKey || cityKey === 'all') {
-    if (typeof REAL_MODEL_DATA !== 'undefined' && REAL_MODEL_DATA && REAL_MODEL_DATA.all_india_summary) {
-      const s = REAL_MODEL_DATA.all_india_summary;
+  // 3. If REAL_MODEL_DATA contains grid_predictions, find closest grid point using full MASTER_CITIES coordinates
+  if (meta && typeof REAL_MODEL_DATA !== 'undefined' && REAL_MODEL_DATA && REAL_MODEL_DATA.grid_predictions && REAL_MODEL_DATA.grid_predictions.length > 1) {
+    let closestGrid = null;
+    let minDist = Infinity;
+    for (const pt of REAL_MODEL_DATA.grid_predictions) {
+      const dist = Math.hypot(pt.lat - meta.lat, pt.lon - meta.lon);
+      if (dist < minDist) {
+        minDist = dist;
+        closestGrid = pt;
+      }
+    }
+    if (closestGrid && minDist < 2.5) {
+      const maxT = +closestGrid.max_temp.toFixed(1);
+      const minT = +closestGrid.min_temp.toFixed(1);
+      const rain = +closestGrid.rainfall.toFixed(1);
+      const hum = Math.max(30, Math.min(95, Math.round(100 - (maxT - minT) * 3.2)));
       return {
-        maxTemp: s.max_temp,
-        minTemp: s.min_temp,
-        rainfall: s.rainfall_24h,
-        humidity: s.humidity || 60,
-        source: "All India model summary"
+        maxTemp: maxT,
+        minTemp: minT,
+        rainfall: rain,
+        humidity: hum,
+        gridLat: closestGrid.lat,
+        gridLon: closestGrid.lon,
+        source: `LightGBM/XGBoost Grid (${closestGrid.lat}°N, ${closestGrid.lon}°E)`
       };
     }
-    const s = CLIMATE_DATA.all_india_summary;
-    return {
-      maxTemp: s.max_temp,
-      minTemp: s.min_temp,
-      rainfall: s.rainfall_24h,
-      humidity: s.humidity,
-      source: "All India default"
-    };
   }
 
-  // 2. If city is Ahmedabad (or matches REAL_MODEL_DATA location), return live inference results!
-  if (typeof REAL_MODEL_DATA !== 'undefined' && REAL_MODEL_DATA) {
-    const loc = (REAL_MODEL_DATA.location || "").toLowerCase();
-    if (cityKey.toLowerCase() === 'ahmedabad' || loc.includes(cityKey.toLowerCase())) {
-      const p = REAL_MODEL_DATA.predictions || REAL_MODEL_DATA.ahmedabad_prediction;
-      if (p) {
-        return {
-          maxTemp: +p.max_temp.toFixed(1),
-          minTemp: +p.min_temp.toFixed(1),
-          rainfall: +p.rainfall.toFixed(1),
-          humidity: p.humidity || 60,
-          gridLat: REAL_MODEL_DATA.latitude || 23.5,
-          gridLon: REAL_MODEL_DATA.longitude || 72.5,
-          source: `Live Inference Engine (${REAL_MODEL_DATA.location})`
-        };
-      }
-    }
-
-    // If REAL_MODEL_DATA contains grid_predictions for multiple cities (> 1 point)
-    const city = REGION_INFO[cityKey];
-    if (city && REAL_MODEL_DATA.grid_predictions && REAL_MODEL_DATA.grid_predictions.length > 1) {
-      let closestGrid = null;
-      let minDist = Infinity;
-      for (const pt of REAL_MODEL_DATA.grid_predictions) {
-        const dist = Math.hypot(pt.lat - city.lat, pt.lon - city.lon);
-        if (dist < minDist) {
-          minDist = dist;
-          closestGrid = pt;
-        }
-      }
-      if (closestGrid && minDist < 2.5) {
-        const maxT = +closestGrid.max_temp.toFixed(1);
-        const minT = +closestGrid.min_temp.toFixed(1);
-        const rain = +closestGrid.rainfall.toFixed(1);
-        const hum  = Math.max(30, Math.min(95, Math.round(100 - (maxT - minT) * 3.2)));
-        return {
-          maxTemp: maxT,
-          minTemp: minT,
-          rainfall: rain,
-          humidity: hum,
-          gridLat: closestGrid.lat,
-          gridLon: closestGrid.lon,
-          source: `LightGBM Grid (${closestGrid.lat}°N, ${closestGrid.lon}°E)`
-        };
-      }
-    }
-  }
-
-  // 2. City specific simulation using exact Lat/Lon spatial climate functions
-  const city = REGION_INFO[cityKey];
-  if (city) {
-    const baseMax = simulateMaxTemp(city.lat, city.lon);
-    const baseMin = simulateMinTemp(city.lat, city.lon);
-    const baseRain = simulateRainfall(city.lat, city.lon);
-    const off = CITY_FORECAST_DATA[cityKey]?.offsets || { max: 0, min: 0, rain: 0, hum: 0 };
-
-    const finalMax = +(baseMax + off.max * 0.5).toFixed(1);
-    const finalMin = +(baseMin + off.min * 0.5).toFixed(1);
-    const finalRain = Math.max(0, +(baseRain + off.rain * 0.5).toFixed(1));
-    const hum = Math.max(30, Math.min(95, Math.round(100 - (finalMax - finalMin) * 3.0 + (off.hum || 0))));
-
-    return {
-      maxTemp: finalMax,
-      minTemp: finalMin,
-      rainfall: finalRain,
-      humidity: hum,
-      gridLat: city.lat,
-      gridLon: city.lon,
-      source: `Regional AI Model (${city.lat}°N, ${city.lon}°E)`
-    };
-  }
-
-  // 3. Fallback
-  const off = CITY_FORECAST_DATA[cityKey]?.offsets || { max: 0, min: 0, rain: 0, hum: 0 };
-  const s = CLIMATE_DATA.all_india_summary;
   return {
-    maxTemp: +(s.max_temp + off.max).toFixed(1),
-    minTemp: +(s.min_temp + (off.min||0)).toFixed(1),
-    rainfall: Math.max(0, +(s.rainfall_24h + off.rain).toFixed(1)),
-    humidity: Math.max(0, Math.min(100, s.humidity + (off.hum||0))),
-    source: "City offset fallback"
+    maxTemp: null,
+    minTemp: null,
+    rainfall: null,
+    humidity: null,
+    gridLat: meta?.lat,
+    gridLon: meta?.lon,
+    source: "Research snapshot unavailable"
   };
 }

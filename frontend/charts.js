@@ -245,28 +245,18 @@ function initLSTMChart() {
 
 // ── UPDATE CHARTS ON REGION CHANGE ──
 function updateChartsForRegion(regionKey) {
-  if (typeof getCityModelValues === "function") {
-    const vals = getCityModelValues(regionKey);
-    const baseMax = vals.maxTemp;
-    const baseMin = vals.minTemp;
-    
-    const maxData = FORECAST_7DAY.map((d, i) => +(baseMax + (i === 2 ? 1.6 : i === 5 ? -2.1 : (i - 3) * 0.4)).toFixed(1));
-    const minData = FORECAST_7DAY.map((d, i) => +(baseMin + (i === 2 ? 0.8 : i === 5 ? -1.0 : (i - 3) * 0.2)).toFixed(1));
-    
-    updateTempChartData(maxData, minData);
-    return;
-  }
-
-  if (regionKey === "all") {
-    updateTempChartData(FORECAST_7DAY.map(d => d.max_temp), FORECAST_7DAY.map(d => d.min_temp));
-  } else {
-    const offset = { ahmedabad: 3, delhi: 4, mumbai: -1, chennai: -2, kolkata: 1, bengaluru: -3, jaipur: 5, bhubaneswar: 0 };
-    const o = offset[regionKey] || 0;
+  if (regionKey === "all" && Array.isArray(FORECAST_7DAY) && FORECAST_7DAY.length > 0) {
     updateTempChartData(
-      FORECAST_7DAY.map(d => +(d.max_temp + o + (Math.random() - 0.5)).toFixed(1)),
-      FORECAST_7DAY.map(d => +(d.min_temp + o * 0.6 + (Math.random() - 0.5)).toFixed(1))
+      FORECAST_7DAY.map(d => d.max_temp),
+      FORECAST_7DAY.map(d => d.min_temp),
+      FORECAST_7DAY.map(d => d.date)
+    );
+    updateRainfallChartData(
+      FORECAST_7DAY.map(d => d.rainfall),
+      FORECAST_7DAY.map(d => d.date)
     );
   }
+  // Specific cities are updated directly with live Open-Meteo 7-day data in app.js
 }
 
 function updateTempChartData(maxData, minData, labels) {

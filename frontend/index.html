@@ -24,7 +24,7 @@
   <!-- Lucide Icons -->
   <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.js"></script>
 
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="styles.css?v=6" />
 </head>
 
 <body>
@@ -86,10 +86,10 @@
     <div class="nav-right">
       <div class="live-indicator">
         <span class="live-dot"></span>
-        <span>LIVE · <span id="last-updated">just now</span></span>
+        <span>Weather · <span id="last-updated">—</span></span>
       </div>
       <div class="nav-date" id="nav-date">—</div>
-      <button class="nav-btn" id="btn-refresh" title="Refresh Data">
+      <button class="nav-btn" id="btn-refresh" title="Refresh weather" aria-label="Refresh weather">
         <i data-lucide="refresh-cw" size="16"></i>
       </button>
       <button class="nav-btn" id="btn-alert-toggle" title="Alerts" style="display:none">
@@ -108,31 +108,30 @@
         <div class="panel-header">
           <span class="panel-title"><i data-lucide="map" size="16"></i> India Climate Map</span>
           <div class="panel-controls" style="display:flex; align-items:center; gap:8px;">
-            <button class="map-toggle-btn active" id="btn-toggle-clouds" onclick="toggleMapCloudsBtn()" title="Toggle Satellite Clouds">
+            <button class="map-toggle-btn active" id="btn-toggle-clouds" onclick="toggleMapCloudsBtn()"
+              title="Toggle forecast cloud-cover symbols" aria-pressed="true">
               ☁️ Clouds
             </button>
-            <button class="map-toggle-btn active" id="btn-toggle-hud" onclick="toggleMapHUD()" title="Toggle Map HUD Controls">
+            <button class="map-toggle-btn active" id="btn-toggle-hud" onclick="toggleMapHUD()"
+              title="Toggle Map HUD Controls">
               🎛️ HUD
             </button>
             <span class="model-tag" id="map-mode-tag">Dashboard Mode</span>
-            <span class="resolution-tag">0.25° × 0.25° Grid</span>
+            <span class="resolution-tag" id="map-resolution">Interpolated estimate</span>
           </div>
         </div>
-
-        <div class="map-container-rel">
-          <div id="india-map"></div>
 
           <!-- HUD: Controls -->
           <div class="map-hud map-hud-controls">
             <div class="hud-section">
-              <label class="hud-label">PILOT REGION</label>
+              <label class="hud-label" for="region-select">Location</label>
               <select class="select-input map-city-select" id="region-select">
                 <!-- Dynamically populated by MASTER_CITIES -->
               </select>
             </div>
 
-            <div class="hud-section">
-              <label class="hud-label">FORECAST DATE</label>
+            <div class="hud-section" id="map-forecast-date-control" hidden>
+              <label class="hud-label" for="forecast-date">Forecast date</label>
               <input type="date" class="select-input" id="forecast-date" />
             </div>
 
@@ -152,23 +151,24 @@
             </div>
           </div>
 
-          <!-- HUD: Legend -->
-          <div class="map-hud map-hud-legend" id="map-legend">
-            <label class="hud-label">MAP LEGEND</label>
-            <div class="legend-bar" id="legend-bar">
-              <div class="legend-gradient" id="legend-gradient"></div>
-              <div class="legend-labels" id="legend-labels">
-                <span id="legend-min">28°C</span>
-                <span id="legend-mid">37°C</span>
-                <span id="legend-max">47°C</span>
-              </div>
-            </div>
-          </div>
+        <div class="map-container-rel">
+          <div id="india-map" aria-label="Interactive India climate map"></div>
+          <div class="map-weather-tooltip" id="map-hover-info" role="tooltip" hidden></div>
         </div>
 
-        <div class="map-overlay-info" id="map-hover-info">
-          Hover over a grid point to see values
-        </div>
+          <!-- HUD: Legend -->
+          <div class="map-hud map-hud-legend" id="map-legend">
+            <span class="hud-label" id="map-legend-title">Map legend</span>
+            <div id="map-data-status" class="map-data-status" role="status"></div>
+            <div class="legend-bar" id="legend-bar">
+              <div class="legend-gradient" id="legend-gradient"></div>
+              <div class="legend-labels" id="legend-labels"></div>
+            </div>
+            <div class="map-legend-keys">
+              <span id="map-dry-key" hidden>Dry · 0 mm</span>
+              <span id="map-missing-key" hidden>Unshaded · no data</span>
+            </div>
+          </div>
       </div>
     </div>
 
@@ -183,7 +183,7 @@
         <!-- Today header -->
         <div class="page-header-row">
           <div>
-            <h1 class="page-title">Today's Climate</h1>
+            <h1 class="page-title">Weather Dashboard</h1>
             <p class="page-subtitle" id="dashboard-date-sub">Loading…</p>
           </div>
           <div class="page-header-actions">
@@ -201,96 +201,77 @@
           </div>
         </div>
 
-        <!-- KPI Cards -->
-        <section class="kpi-grid" id="kpi-row">
-          <div class="kpi-card" id="kpi-max-temp">
-            <div class="kpi-icon" style="background:linear-gradient(135deg,#ff4d4d22,#ff4d4d44)">
-              <i data-lucide="thermometer-sun" class="kpi-lucide" style="color:#ff6b6b"></i>
+        <section class="wx-card wx-current" id="dashboard-status-dialog" aria-labelledby="dialog-location-name">
+          <div class="wx-current-top">
+            <div>
+              <h2 id="dialog-location-name"></h2>
+              <p class="wx-muted" id="wx-current-time"></p>
             </div>
-            <div class="kpi-body">
-              <div class="kpi-label">MAX TEMPERATURE</div>
-              <div class="kpi-value" id="kpi-max-val">—</div>
-            </div>
-            <div class="kpi-trend" id="kpi-max-trend"></div>
+            <span class="model-tag" id="dialog-api-badge">Open-Meteo</span>
           </div>
-
-          <div class="kpi-card" id="kpi-min-temp">
-            <div class="kpi-icon" style="background:linear-gradient(135deg,#4dc3ff22,#4dc3ff44)">
-              <i data-lucide="thermometer-snowflake" class="kpi-lucide" style="color:#4dc3ff"></i>
+          <div class="wx-current-reading">
+            <span id="dialog-cur-temp" aria-label="Current temperature">—</span>
+            <span id="wx-current-icon" aria-hidden="true"></span>
+            <div>
+              <strong id="dialog-condition-pill">—</strong>
+              <p class="wx-muted" id="wx-feels"></p>
             </div>
-            <div class="kpi-body">
-              <div class="kpi-label">MIN TEMPERATURE</div>
-              <div class="kpi-value" id="kpi-min-val">—</div>
-            </div>
-            <div class="kpi-trend" id="kpi-min-trend"></div>
           </div>
-
-          <div class="kpi-card" id="kpi-rainfall">
-            <div class="kpi-icon" style="background:linear-gradient(135deg,#00e5cc22,#00e5cc44)">
-              <i data-lucide="cloud-rain" class="kpi-lucide" style="color:#00e5cc"></i>
-            </div>
-            <div class="kpi-body">
-              <div class="kpi-label">RAINFALL (24H)</div>
-              <div class="kpi-value" id="kpi-rain-val">—</div>
-            </div>
-            <div class="kpi-trend" id="kpi-rain-trend"></div>
-          </div>
-
-          <div class="kpi-card" id="kpi-humidity">
-            <div class="kpi-icon" style="background:linear-gradient(135deg,#a78bfa22,#a78bfa44)">
-              <i data-lucide="droplets" class="kpi-lucide" style="color:#a78bfa"></i>
-            </div>
-            <div class="kpi-body">
-              <div class="kpi-label">HUMIDITY INDEX</div>
-              <div class="kpi-value" id="kpi-hum-val">—</div>
-            </div>
-            <div class="kpi-trend" id="kpi-hum-trend"></div>
-          </div>
+          <p class="wx-current-range" id="wx-today-range"></p>
+          <p class="wx-muted" id="wx-updated"></p>
+          <p class="wx-status" id="dashboard-weather-status" role="status"></p>
         </section>
 
-        <!-- Temperature Trend (7-Day) -->
-        <div class="chart-card glass-card">
-          <div class="panel-header">
-            <span class="panel-title"><i data-lucide="trending-up" size="16"></i> Max/Min Temperature Trend
-              (7-Day)</span>
-            <span class="model-tag">LightGBM Forecast</span>
-          </div>
-          <div class="chart-wrap">
-            <canvas id="tempChart"></canvas>
-          </div>
-        </div>
-
-        <!-- Rainfall Forecast (7-Day) -->
-        <div class="chart-card glass-card">
-          <div class="panel-header">
-            <span class="panel-title"><i data-lucide="bar-chart-2" size="16"></i> Rainfall Forecast (7-Day)</span>
-            <span class="model-tag">XGBoost 2-Stage</span>
-          </div>
-          <div class="chart-wrap">
-            <canvas id="rainfallChart"></canvas>
-          </div>
-        </div>
-
-        <!-- Historical Timeline -->
-        <section class="timeline-section glass-card" id="timeline-section">
-          <div class="timeline-header">
-            <span class="panel-title"><i data-lucide="clock" size="16"></i> Climate Timeline (1951 – 2051)</span>
-            <div style="display:flex; align-items:center; gap:8px;">
-              <span class="model-tag" id="timeline-source-badge">ERA5 Historical</span>
-              <span class="timeline-year" id="timeline-year">2024</span>
-            </div>
-          </div>
-          <div class="timeline-body">
-            <input type="range" class="timeline-slider" id="timeline-slider" min="1951" max="2051" step="1"
-              value="2024" />
-            <div class="timeline-labels">
-              <span>1951</span><span>1970</span><span>1990</span><span>2010</span><span>2025</span><span>2051</span>
-            </div>
-          </div>
-          <div class="timeline-stats" id="timeline-stats">
-            <!-- populated by JS -->
-          </div>
+        <section class="wx-section" aria-labelledby="wx-stat-heading">
+          <h2 id="wx-stat-heading">Weather details</h2>
+          <div class="wx-stat-grid" id="wx-stats"></div>
         </section>
+
+        <section class="wx-card wx-section" id="wx-national-overview" aria-labelledby="wx-national-heading" hidden>
+          <h2 id="wx-national-heading">National temperature and rainfall distribution</h2>
+          <p class="wx-muted" id="wx-national-coverage"></p>
+          <div class="wx-daylight" id="wx-national-distributions"></div>
+          <div class="wx-table-scroll" id="wx-national-regions" hidden></div>
+          <h3>Seven-day area-weighted temperature trend</h3>
+          <div class="wx-chart"><canvas id="wxNationalChart" role="img" aria-label="Seven-day national average temperature trend"></canvas></div>
+        </section>
+
+        <section class="wx-card wx-section" id="wx-hour-section" aria-labelledby="wx-hour-heading">
+          <h2 id="wx-hour-heading">Hourly temperature · IST</h2>
+          <p class="wx-muted" id="wx-hour-note"></p>
+          <div class="wx-chart wx-hour-chart"><canvas id="wxHourlyChart" role="img" aria-label="Hourly temperature trend"></canvas></div>
+          <details id="wx-hour-details">
+            <summary>Hourly conditions, humidity and precipitation chance</summary>
+            <div class="wx-table-scroll" id="wx-hour-table"></div>
+          </details>
+        </section>
+
+        <section class="wx-card wx-section" aria-labelledby="wx-week-heading">
+          <h2 id="wx-week-heading">Seven-day outlook</h2>
+          <div class="forecast-calendar wx-week" id="dashboard-week"></div>
+          <p class="wx-muted" id="wx-summary"></p>
+        </section>
+
+        <section class="wx-card wx-section" id="wx-daylight-section" aria-labelledby="wx-daylight-heading">
+          <h2 id="wx-daylight-heading">Daylight · IST</h2>
+          <div class="wx-daylight" id="wx-daylight"></div>
+        </section>
+
+        <section class="wx-card wx-section" aria-labelledby="wx-climate-heading">
+          <h2 id="wx-climate-heading">Climate Intelligence</h2>
+          <div id="wx-climate-intelligence"></div>
+        </section>
+
+        <details class="wx-card wx-section" id="wx-compare">
+          <summary>Compare cities</summary>
+          <div class="wx-compare-fields">
+            <label>First city <select id="wx-compare-first" class="select-input"></select></label>
+            <label>Second city <select id="wx-compare-second" class="select-input"></select></label>
+          </div>
+          <p class="wx-muted" id="wx-compare-status" role="status"></p>
+          <div class="wx-table-scroll" id="wx-compare-table"></div>
+          <div class="wx-chart"><canvas id="wxCompareChart" role="img" aria-label="Seven-day maximum and minimum temperature comparison"></canvas></div>
+        </details>
       </div><!-- /page-dashboard -->
 
 
@@ -323,15 +304,16 @@
         <div class="forecast-calendar-card glass-card">
           <div class="panel-header">
             <span class="panel-title"><i data-lucide="calendar-days" size="16"></i> Weekly Forecast Calendar</span>
-            <span class="model-tag" id="forecast-model-tag">LightGBM · XGBoost</span>
+            <span class="model-tag" id="forecast-model-tag">Open-Meteo Live Forecast</span>
           </div>
-          <div class="forecast-calendar" id="forecast-calendar">
+          <p class="wx-status wx-forecast-status" id="forecast-weather-status" role="status"></p>
+          <div class="forecast-calendar wx-week" id="forecast-calendar">
             <!-- populated by JS -->
           </div>
         </div>
 
         <!-- Selected Day Stats -->
-        <div class="forecast-selected-header glass-card" id="forecast-selected-header">
+        <div class="forecast-selected-header glass-card" id="forecast-selected-header" tabindex="-1">
           <div class="selected-day-info">
             <span class="selected-day-icon" id="fc-sel-icon">☀️</span>
             <div>
@@ -340,6 +322,7 @@
             </div>
           </div>
           <div class="forecast-city-desc" id="fc-city-desc"></div>
+          <div id="fc-current-val"></div>
         </div>
 
         <!-- Forecast KPIs -->
@@ -379,7 +362,7 @@
               <i data-lucide="droplets" class="kpi-lucide" style="color:#a78bfa"></i>
             </div>
             <div class="kpi-body">
-              <div class="kpi-label">HUMIDITY</div>
+              <div class="kpi-label">MEAN DAILY HUMIDITY</div>
               <div class="kpi-value" id="fc-hum-val">—</div>
               <div class="kpi-meta">Forecast value</div>
             </div>
@@ -391,10 +374,10 @@
           <div class="panel-header">
             <span class="panel-title"><i data-lucide="trending-up" size="16"></i> Max/Min Temperature Trend
               (7-Day)</span>
-            <span class="model-tag">LightGBM Forecast</span>
+            <span class="model-tag">Open-Meteo 7-Day Temp</span>
           </div>
           <div class="chart-wrap">
-            <canvas id="forecastTempChart"></canvas>
+            <canvas id="forecastTempChart" role="img" aria-label="Seven-day maximum and minimum temperatures"></canvas>
           </div>
         </div>
 
@@ -402,11 +385,12 @@
         <div class="chart-card glass-card">
           <div class="panel-header">
             <span class="panel-title"><i data-lucide="bar-chart-2" size="16"></i> Rainfall Forecast (7-Day)</span>
-            <span class="model-tag">XGBoost 2-Stage</span>
+            <span class="model-tag">Open-Meteo</span>
           </div>
           <div class="chart-wrap">
-            <canvas id="forecastRainChart"></canvas>
+            <canvas id="forecastRainChart" role="img" aria-label="Seven-day rainfall in millimetres"></canvas>
           </div>
+          <p class="wx-muted wx-chart-note" id="fc-rain-note"></p>
         </div>
       </div><!-- /page-forecast -->
 
@@ -547,11 +531,15 @@
         <!-- Prediction Chart Card -->
         <div class="chart-card glass-card" style="margin-bottom: 20px;">
           <div class="panel-header">
-            <span class="panel-title"><i data-lucide="trending-up" size="16"></i> 50-Year Probabilistic Climate Projection (2000 – 2050)</span>
+            <span class="panel-title"><i data-lucide="trending-up" size="16"></i> 50-Year Probabilistic Climate
+              Projection (2000 – 2050)</span>
             <div class="wi-chart-tabs">
-              <button type="button" class="wi-chart-tab active" data-pred-metric="temp" onclick="setPredictionChartMetric('temp')">Temp (°C)</button>
-              <button type="button" class="wi-chart-tab" data-pred-metric="rain" onclick="setPredictionChartMetric('rain')">Rainfall (mm/yr)</button>
-              <button type="button" class="wi-chart-tab" data-pred-metric="extremes" onclick="setPredictionChartMetric('extremes')">Extreme Days</button>
+              <button type="button" class="wi-chart-tab active" data-pred-metric="temp"
+                onclick="setPredictionChartMetric('temp')">Temp (°C)</button>
+              <button type="button" class="wi-chart-tab" data-pred-metric="rain"
+                onclick="setPredictionChartMetric('rain')">Rainfall (mm/yr)</button>
+              <button type="button" class="wi-chart-tab" data-pred-metric="extremes"
+                onclick="setPredictionChartMetric('extremes')">Extreme Days</button>
             </div>
           </div>
           <div class="chart-wrap" style="height: 320px;">
@@ -562,7 +550,8 @@
         <!-- How Reliable Is This? Hindcast Validation Panel -->
         <div class="glass-card panel-card" id="pred-reliability-panel">
           <div class="panel-header">
-            <span class="panel-title"><i data-lucide="info" size="16"></i> How Reliable Is This? (Out-of-Time Hindcast & Uncertainty)</span>
+            <span class="panel-title"><i data-lucide="info" size="16"></i> How Reliable Is This? (Out-of-Time Hindcast &
+              Uncertainty)</span>
             <span class="model-tag" id="pred-qdb-badge">Multi-Model CMIP6</span>
           </div>
           <div id="pred-reliability-body" style="padding:14px 18px;font-size:12.5px;color:#cbd5e1;line-height:1.55">
@@ -606,21 +595,26 @@
 
         <section class="whatif-section glass-card" id="whatif-section">
           <div class="panel-header">
-            <span class="panel-title"><i data-lucide="flask-conical" size="16"></i> Scenario Engine — Parameter Controls</span>
+            <span class="panel-title"><i data-lucide="flask-conical" size="16"></i> Scenario Engine — Parameter
+              Controls</span>
             <span class="model-tag" id="whatif-model-tag">Connecting...</span>
           </div>
 
           <div class="wi-toolbar">
             <div class="wi-presets">
               <span class="wi-toolbar-label">Presets:</span>
-              <button type="button" class="wi-preset-btn" onclick="applyWhatIfPreset('heatwave')">Extreme Heatwave</button>
+              <button type="button" class="wi-preset-btn" onclick="applyWhatIfPreset('heatwave')">Extreme
+                Heatwave</button>
               <button type="button" class="wi-preset-btn" onclick="applyWhatIfPreset('monsoon')">Heavy Monsoon</button>
               <button type="button" class="wi-preset-btn" onclick="applyWhatIfPreset('drought')">Severe Drought</button>
-              <button type="button" class="wi-preset-btn" onclick="applyWhatIfPreset('highco2')">High CO₂ (850 ppm)</button>
+              <button type="button" class="wi-preset-btn" onclick="applyWhatIfPreset('highco2')">High CO₂ (850
+                ppm)</button>
             </div>
             <div class="wi-actions">
-              <button type="button" class="wi-action-btn" id="wi-pin-a-btn" onclick="pinScenarioA()">Pin as Scenario A</button>
-              <button type="button" class="wi-action-btn" id="wi-reset-btn" onclick="resetWhatIfDrivers()">Reset</button>
+              <button type="button" class="wi-action-btn" id="wi-pin-a-btn" onclick="pinScenarioA()">Pin as Scenario
+                A</button>
+              <button type="button" class="wi-action-btn" id="wi-reset-btn"
+                onclick="resetWhatIfDrivers()">Reset</button>
             </div>
           </div>
 
@@ -698,11 +692,15 @@
         <!-- Simulation Fan Chart -->
         <div class="chart-card glass-card" id="whatif-chart-card" style="display:none">
           <div class="panel-header">
-            <span class="panel-title"><i data-lucide="activity" size="16"></i> Paired Counterfactual Ensemble Fan Chart</span>
+            <span class="panel-title"><i data-lucide="activity" size="16"></i> Paired Counterfactual Ensemble Fan
+              Chart</span>
             <div class="wi-chart-tabs">
-              <button type="button" class="wi-chart-tab active" data-metric="tmax" onclick="setWhatIfChartMetric('tmax')">Max Temp</button>
-              <button type="button" class="wi-chart-tab" data-metric="rain" onclick="setWhatIfChartMetric('rain')">Rainfall</button>
-              <button type="button" class="wi-chart-tab" data-metric="soil" onclick="setWhatIfChartMetric('soil')">Soil Moisture</button>
+              <button type="button" class="wi-chart-tab active" data-metric="tmax"
+                onclick="setWhatIfChartMetric('tmax')">Max Temp</button>
+              <button type="button" class="wi-chart-tab" data-metric="rain"
+                onclick="setWhatIfChartMetric('rain')">Rainfall</button>
+              <button type="button" class="wi-chart-tab" data-metric="soil" onclick="setWhatIfChartMetric('soil')">Soil
+                Moisture</button>
             </div>
           </div>
           <div class="chart-wrap">
@@ -758,7 +756,8 @@
           </div>
           <div class="filter-divider"></div>
           <div class="filter-group" style="flex: 1; min-width: 180px;">
-            <input type="text" id="alert-search-input" placeholder="🔍 Search state, hazard, or detail..." class="alert-search-control" style="width: 100%;" />
+            <input type="text" id="alert-search-input" placeholder="🔍 Search state, hazard, or detail..."
+              class="alert-search-control" style="width: 100%;" />
           </div>
         </div>
 
@@ -912,45 +911,89 @@
                 <div class="tech-item"><span class="tech-bullet cyan"></span>Space Grotesk · Inter — Typography</div>
               </div>
             </div>
-            <div class="tech-category future">
+            <div class="tech-category current">
               <div class="tech-cat-header">
                 <span class="tech-cat-icon">⚙️</span>
-                <span class="tech-cat-title">Backend <span class="tech-status-badge future-badge">PLANNED</span></span>
+                <span class="tech-cat-title">Python ML Pipeline <span class="tech-status-badge live">OFFLINE /
+                    TRAINED</span></span>
               </div>
               <div class="tech-items">
-                <div class="tech-item"><span class="tech-bullet violet"></span>Python 3.11+</div>
-                <div class="tech-item"><span class="tech-bullet violet"></span>Flask / FastAPI — REST API server</div>
-                <div class="tech-item"><span class="tech-bullet violet"></span>Pandas · NumPy — Data processing</div>
-                <div class="tech-item"><span class="tech-bullet violet"></span>NetCDF4 — Satellite data parsing</div>
-                <div class="tech-item"><span class="tech-bullet violet"></span>SQLite / PostgreSQL — Data storage</div>
+                <div class="tech-item"><span class="tech-bullet violet"></span>Python 3.10+ · Pandas · NumPy</div>
+                <div class="tech-item"><span class="tech-bullet violet"></span>LightGBM — Tmax &amp; Tmin (1951–2025)
+                </div>
+                <div class="tech-item"><span class="tech-bullet violet"></span>XGBoost 2-Stage — Rainfall Cascade</div>
+                <div class="tech-item"><span class="tech-bullet violet"></span>INSAT-3D GeoTIFF LST Processor</div>
+                <div class="tech-item"><span class="tech-bullet violet"></span>Bhadali Lunar Astro-Meteorology</div>
               </div>
             </div>
-            <div class="tech-category future">
-              <div class="tech-cat-header">
-                <span class="tech-cat-icon">🧠</span>
-                <span class="tech-cat-title">Machine Learning <span
-                    class="tech-status-badge future-badge">PLANNED</span></span>
-              </div>
-              <div class="tech-items">
-                <div class="tech-item"><span class="tech-bullet amber"></span>LightGBM — Temperature prediction</div>
-                <div class="tech-item"><span class="tech-bullet amber"></span>XGBoost 2-Stage — Rainfall forecast</div>
-                <div class="tech-item"><span class="tech-bullet amber"></span>LSTM — 30-day time-series modeling</div>
-                <div class="tech-item"><span class="tech-bullet amber"></span>Scikit-learn — Feature engineering</div>
-                <div class="tech-item"><span class="tech-bullet amber"></span>SHAP — Model explainability</div>
-              </div>
-            </div>
-            <div class="tech-category future">
+            <div class="tech-category current">
               <div class="tech-cat-header">
                 <span class="tech-cat-icon">📡</span>
-                <span class="tech-cat-title">Data Sources <span
-                    class="tech-status-badge future-badge">PLANNED</span></span>
+                <span class="tech-cat-title">Live &amp; National Data <span
+                    class="tech-status-badge live">LIVE</span></span>
               </div>
               <div class="tech-items">
-                <div class="tech-item"><span class="tech-bullet green"></span>IMD — Gridded obs. (0.25°×0.25°)</div>
-                <div class="tech-item"><span class="tech-bullet green"></span>INSAT-3D/3DR — Geostationary data</div>
-                <div class="tech-item"><span class="tech-bullet green"></span>MOSDAC — Soil moisture, LST</div>
-                <div class="tech-item"><span class="tech-bullet green"></span>National Geoportal — DEM, LULC</div>
-                <div class="tech-item"><span class="tech-bullet green"></span>ERA5 — Reanalysis climate data</div>
+                <div class="tech-item"><span class="tech-bullet green"></span>Open-Meteo Forecast (Regional Points &amp;
+                  Cities)</div>
+                <div class="tech-item"><span class="tech-bullet green"></span>ERA5 Archive (1951–2025) &amp; CMIP6
+                  (2026–2050)</div>
+                <div class="tech-item"><span class="tech-bullet green"></span>IMD 75-Yr Gridded Data (0.25° / 1.0°)
+                </div>
+                <div class="tech-item"><span class="tech-bullet green"></span>ISRO MOSDAC INSAT-3D LST (June 2023)</div>
+                <div class="tech-item"><span class="tech-bullet green"></span>NOAA ONI &amp; IOD DMI Oceanic Drivers
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Real Validation Benchmarks (IMD + INSAT-3D + ML) -->
+        <div class="about-card glass-card">
+          <div class="panel-header">
+            <span class="panel-title"><i data-lucide="award" size="16"></i> Model &amp; ISRO INSAT-3D Validation
+              Benchmarks</span>
+            <span class="model-tag live-badge">Verified JSON Artifacts</span>
+          </div>
+          <div class="tech-stack-grid">
+            <div class="tech-category current">
+              <div class="tech-cat-header">
+                <span class="tech-cat-icon">🌡️</span>
+                <span class="tech-cat-title">LightGBM Temperature</span>
+              </div>
+              <div class="tech-items">
+                <div class="tech-item"><span class="tech-bullet cyan"></span>Tmax R²: <strong
+                    id="val-tmax-r2">—</strong> · MAE: <strong id="val-tmax-mae">—</strong></div>
+                <div class="tech-item"><span class="tech-bullet cyan"></span>Tmin R²: <strong
+                    id="val-tmin-r2">—</strong> · MAE: <strong id="val-tmin-mae">—</strong></div>
+                <div class="tech-item"><span class="tech-bullet cyan"></span>Train: 1951–2018 · Test: 2022–2025</div>
+              </div>
+            </div>
+            <div class="tech-category current">
+              <div class="tech-cat-header">
+                <span class="tech-cat-icon">🌧️</span>
+                <span class="tech-cat-title">XGBoost Rainfall Cascade</span>
+              </div>
+              <div class="tech-items">
+                <div class="tech-item"><span class="tech-bullet amber"></span>Rain/No-Rain Accuracy: <strong
+                    id="val-rain-acc">—</strong></div>
+                <div class="tech-item"><span class="tech-bullet amber"></span>F1 Score: <strong
+                    id="val-rain-f1">—</strong> · Cascade MAE: <strong id="val-rain-mae">—</strong></div>
+                <div class="tech-item"><span class="tech-bullet amber"></span>2-Stage Classifier + Tweedie/Quantile
+                </div>
+              </div>
+            </div>
+            <div class="tech-category current">
+              <div class="tech-cat-header">
+                <span class="tech-cat-icon">🛰️</span>
+                <span class="tech-cat-title">ISRO INSAT-3D LST Validation</span>
+              </div>
+              <div class="tech-items">
+                <div class="tech-item"><span class="tech-bullet green"></span>Satellite R²: <strong
+                    id="val-insat-r2">—</strong> · MAE: <strong id="val-insat-mae">—</strong></div>
+                <div class="tech-item"><span class="tech-bullet green"></span>GeoTIFFs: <strong
+                    id="val-insat-tifs">—</strong> · Matched: <strong id="val-insat-records">—</strong></div>
+                <div class="tech-item"><span class="tech-bullet green"></span>IMD 75-Yr Tmax Slope: <strong
+                    id="val-imd-slope">—</strong></div>
               </div>
             </div>
           </div>
@@ -1020,12 +1063,15 @@
     </div>
   </div>
 
-  <script src="data.js?v=3"></script>
+  <script src="data.js?v=4"></script>
+  <script src="national-weather.js?v=6"></script>
+  <script src="weather.js?v=6"></script>
   <script src="ambient.js?v=3"></script>
-  <script src="map.js?v=3"></script>
+  <script src="map.js?v=6"></script>
   <script src="charts.js?v=3"></script>
-  <script src="pages.js?v=3"></script>
-  <script src="app.js?v=3"></script>
+  <script src="pages.js?v=5"></script>
+  <script src="weather-ui.js?v=6"></script>
+  <script src="app.js?v=6"></script>
 </body>
 
 </html>

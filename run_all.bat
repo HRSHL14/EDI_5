@@ -40,13 +40,12 @@ echo.
 echo [*] Launching Web Dashboard at http://localhost:8765 ...
 start "" "http://localhost:8765"
 
-:: 4. Start local web server in frontend directory
-cd /d "%~dp0frontend"
-echo [*] Starting local HTTP server on port 8765...
+:: 4. Start local web server with .env weather API proxy
+echo [*] Starting RIT Climate Digital Twin server on port 8765...
 echo [*] Press Ctrl+C in this window anytime to stop the server.
 echo ======================================================================
 echo.
 
-%PY_CMD% -m http.server 8765
+%PY_CMD% server.py
 
 pause

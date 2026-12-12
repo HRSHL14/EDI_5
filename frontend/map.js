@@ -1,18 +1,4 @@
-/**
- * map.js — India Climate Digital Twin
- *
- * PREMIUM MAP ENGINE v2.1
- * ─────────────────────────
- *  1. Leaflet GeoJSON CHOROPLETH fills each state polygon with its temperature
- *     colour → geometrically IMPOSSIBLE to bleed outside India borders.
- *  2. IMAGE-BASED DYNAMIC CLOUDS — uses `cloud.png` to render realistic, drifting,
- *     wind-aware cloud masses over cloudy/stormy states.
- *  3. SMOOTH CONTOUR HEATMAP — Gaussian-blurred IDW interpolation for broadcast-
- *     quality "weather map on TV" isobands.
- *  4. HOT ZONE GLOW/BLOOM — additive outer-glow on states ≥ 38°C.
- *  5. SONAR PING — dual-ring radar ripple on hover.
- *  6. DARK BASEMAP with subtle terrain relief (Carto Dark Matter).
- */
+/* Leaflet map for operational point forecasts and research overlays. */
 
 // ── GLOBALS ────────────────────────────────────────────────────
 let map = null;
@@ -94,6 +80,7 @@ const STATE_FALLBACK = { maxTemp: 35, minTemp: 24, rainfall: 15, cloud: 0.30, ha
 
 const STATE_CENTERS = {
   "Jammu & Kashmir": [34.0, 76.5], "Himachal Pradesh": [31.8, 77.1],
+  "Ladakh": [34.15, 77.58], "Puducherry": [11.94, 79.81],
   "Uttarakhand": [30.3, 79.0], "Punjab": [31.0, 75.3],
   "Haryana": [29.0, 76.0], "NCT of Delhi": [28.7, 77.1],
   "Rajasthan": [27.0, 73.5], "Uttar Pradesh": [26.5, 80.5],
@@ -113,16 +100,18 @@ const STATE_CENTERS = {
   "Dadra & Nagar Haveli": [20.2, 73.0], "Daman & Diu": [20.4, 72.8],
 };
 
-function getStateData(feature) {
+function mapStateName(feature) {
   const rawName = feature.properties.STNAME_SH || feature.properties.STNAME || feature.properties.NAME_1 || feature.properties.ST_NM || "";
   let name = rawName.trim();
 
   if (name === "Odisha") name = "Orissa";
   if (name === "Delhi") name = "NCT of Delhi";
   if (name === "Andaman & Nicobar") name = "Andaman & Nicobar Island";
-  if (name === "Ladakh") name = "Jammu & Kashmir";
+  return name;
+}
 
-  return STATE_WEATHER[name] || STATE_WEATHER[rawName] || STATE_FALLBACK;
+function getStateData(feature) {
+  return STATE_WEATHER[mapStateName(feature)] || STATE_FALLBACK;
 }
 
 function getLayerValue(data) {
@@ -132,7 +121,7 @@ function getLayerValue(data) {
 }
 
 function scaleColor(val, scale) {
-  const t = Math.max(0, Math.min(1, (val - scale.min) / (scale.max - scale.min)));
+  const t = scale.min === scale.max ? 0.5 : Math.max(0, Math.min(1, (val - scale.min) / (scale.max - scale.min)));
   const N = scale.stops.length;
   const pos = t * (N - 1);
   const lo = Math.min(Math.floor(pos), N - 2);
@@ -189,7 +178,7 @@ function interpolateValue(lat, lon, layer) {
   return totalWeight > 0 ? weightedSum / totalWeight : 0;
 }
 
-function drawGeoJsonPath(ctx) {
+function drawGeoJsonPath(ctx, project = point => map.latLngToContainerPoint(point)) {
   if (!indiaGeoData) return;
 
   ctx.beginPath();
@@ -198,24 +187,24 @@ function drawGeoJsonPath(ctx) {
     if (!geom) return;
 
     if (geom.type === "Polygon") {
-      drawPolygon(ctx, geom.coordinates);
+      drawPolygon(ctx, geom.coordinates, project);
     } else if (geom.type === "MultiPolygon") {
       geom.coordinates.forEach(polyCoords => {
-        drawPolygon(ctx, polyCoords);
+        drawPolygon(ctx, polyCoords, project);
       });
     }
   });
 }
 
-function drawPolygon(ctx, rings) {
+function drawPolygon(ctx, rings, project) {
   rings.forEach(ring => {
     if (ring.length < 3) return;
 
-    const p0 = map.latLngToContainerPoint([ring[0][1], ring[0][0]]);
+    const p0 = project([ring[0][1], ring[0][0]]);
     ctx.moveTo(p0.x, p0.y);
 
     for (let i = 1; i < ring.length; i++) {
-      const p = map.latLngToContainerPoint([ring[i][1], ring[i][0]]);
+      const p = project([ring[i][1], ring[i][0]]);
       ctx.lineTo(p.x, p.y);
     }
     ctx.closePath();
@@ -343,7 +332,7 @@ function initHeatmapCanvas() {
 }
 
 function drawHeatmap() {
-  if (!hmCtx || !hmCanvas || !map || !indiaGeoData || !mapCtr) return;
+  if (!hmCtx || !hmCanvas || !map || !indiaGeoData || !mapCtr || isOperationalMap()) return;
 
   const w = mapCtr.offsetWidth || mapCtr.clientWidth;
   const h = mapCtr.offsetHeight || mapCtr.clientHeight;
@@ -474,7 +463,7 @@ function initMap() {
     inertiaDeceleration: 3000,
     zoomSnap: 0.25,
     zoomDelta: 0.5,
-    wheelDebounceTime: 30,
+    scrollWheelZoom: false,
     wheelPxPerZoomLevel: 90,
     minZoom: 4, maxZoom: 12,
   });
@@ -487,44 +476,18 @@ function initMap() {
 
   initWeatherCanvas();
   initHeatmapCanvas();
+  initOperationalMapMarkers();
+  if (WEATHER_STATE.location) markOperationalLocation(WEATHER_STATE.location, "boot");
+  map.on("keydown", event => { if (event.originalEvent.key === "Escape") hideMapWeatherTooltip(); });
+  new ResizeObserver(() => map.invalidateSize({ pan: false })).observe(mapCtr);
 
-  fetch("india.geojson")
-    .then(res => {
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return res.json();
-    })
-    .then(geo => {
-      indiaGeoData = geo;
-      buildChoropleth();
-      if (typeof window._resizeHeatmapCanvas === "function") window._resizeHeatmapCanvas();
-      drawHeatmap();
-      buildWeatherEffects();
-      startAnim();
-      updateLegend(COLOR_SCALES["max_temp"], "max_temp");
-
-      setTimeout(() => {
-        if (map) map.invalidateSize();
-        if (typeof window._resizeHeatmapCanvas === "function") window._resizeHeatmapCanvas();
-        drawHeatmap();
-      }, 150);
-
-      setTimeout(() => {
-        drawHeatmap();
-      }, 500);
-
-      autoInitAmbientFromData();
-    })
-    .catch(err => {
-      console.error("GeoJSON failed:", err);
-      startAnim();
-      updateLegend(COLOR_SCALES["max_temp"], "max_temp");
-      autoInitAmbientFromData();
-    });
+  loadIndiaBoundaries();
 
   // Esri Reference Labels overlay (no API key required)
+  map.createPane("mapReferenceLabels").style.cssText = "z-index: 460; pointer-events: none";
   L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}", {
-    maxZoom: 19, zIndex: 700,
-    pane: "overlayPane",
+    maxZoom: 19,
+    pane: "mapReferenceLabels",
   }).addTo(map);
 
   addOceanLabels();
@@ -536,84 +499,422 @@ function initMap() {
 
   map.on("zoomend moveend", () => {
     _isMapMoving = false;
+    syncOperationalMapMarkers();
     const throttledBuildWx = () => {
       if (_wxThrottleTimer) clearTimeout(_wxThrottleTimer);
       _wxThrottleTimer = setTimeout(() => {
         _wxThrottleTimer = null;
-        buildWeatherEffects();
-        if (!animId) startAnim();
+        if (isOperationalMap()) drawOperationalClouds();
+        else { buildWeatherEffects(); startAnim(); }
       }, 80);
     };
     throttledBuildWx();
   });
 }
 
-function autoInitAmbientFromData() {
-  const regionSelect = document.getElementById("region-select");
-  const regionKey = regionSelect?.value || "ahmedabad";
-  if (typeof updateKPIsForRegion === "function") {
-    updateKPIsForRegion(regionKey);
-  }
+const operationalMarkers = new Map();
+let selectedMarker;
+let tooltipTarget;
+const featuredMapCities = new Set([
+  "pune", "ahmedabad", "mumbai", "delhi", "bengaluru", "chennai", "hyderabad",
+  "kolkata", "jaipur", "nagpur", "solapur"
+]);
+
+function isOperationalMap() {
+  return currentPage === "dashboard" || currentPage === "forecast" ||
+    (currentPage === "whatif" && whatifMapMode === "live");
 }
 
-// ═══════════════════════════════════════════════════════════════
-//  CHOROPLETH — REAL-TIME DYNAMIC CLIMATE COLORING
-// ═══════════════════════════════════════════════════════════════
-function buildChoropleth() {
-  if (!indiaGeoData || !map) return;
+let mapGeometryStatus = "idle";
+let mapGeometryRequest;
 
+function loadIndiaBoundaries() {
+  if (!map || mapGeometryRequest || mapGeometryStatus === "ready") return;
+  mapGeometryStatus = "loading";
+  mapGeometryRequest = (async () => {
+    try {
+      const response = await fetch("india.geojson", { signal: AbortSignal.timeout(15000) });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const geo = await response.json();
+      const bounds = L.geoJSON(geo).getBounds();
+      if (!bounds.isValid()) throw new Error("No valid India boundary coordinates.");
+      indiaGeoData = geo;
+      spatialForecastBounds = bounds;
+      mapGeometryStatus = "ready";
+    } catch (error) {
+      mapGeometryStatus = "error";
+      console.warn("India boundaries unavailable:", error.message);
+    }
+    if (isOperationalMap()) renderOperationalMapState();
+  })().finally(() => { mapGeometryRequest = null; });
+}
+
+function operationalMapSamples() {
+  const regions = Object.entries(STATE_CENTERS).map(([id, [lat, lon]]) => ({ id, lat, lon, region: true }));
+  const points = regions.concat([...featuredMapCities].map(operationalLocation));
+  const byCoordinate = new Map(points.map(point => [`${point.lat},${point.lon}`, point]));
+  for (const point of INDIA_FORECAST_GRID) {
+    const key = `${point.lat},${point.lon}`;
+    const existing = byCoordinate.get(key);
+    byCoordinate.set(key, existing ? { ...existing, areaWeight: point.areaWeight } : point);
+  }
+  return [...byCoordinate.values()];
+}
+
+function operationalMapDate() {
+  return currentPage === "dashboard" ? istToday() : WEATHER_STATE.selectedDate;
+}
+
+const spatialPalettes = {
+  max_temp: { values: [-25, 0, 12, 22, 29, 35, 43], colors: [
+    "#183b91", "#518be0", "#8bd9ff", "#54bd81", "#ffe56a", "#f89636", "#d73744"
+  ] },
+  min_temp: { values: [-35, -10, 0, 10, 18, 25, 34], colors: [
+    "#252c78", "#386cd1", "#7bcdf0", "#74c2a5", "#efe99a", "#ec9f52", "#bf513b"
+  ] },
+  rainfall: { values: [0.1, 2.5, 10, 35, 65], colors: [
+    "#c2e9ff", "#6ac7fc", "#22c9e0", "#2466c7", "#792bb6"
+  ] }
+};
+const dryMapColor = "#dce2e7";
+const spatialSupportKm = 325;
+let spatialForecastBounds;
+let spatialForecastOverlay;
+let spatialForecastPoints = [];
+let spatialRasterSamples;
+const spatialRasters = new Map();
+
+function spatialMapColor(value, layer) {
+  if (layer === "rainfall" && value === 0) return hexToRgb(dryMapColor);
+  const { values, colors } = spatialPalettes[layer];
+  const upper = values.findIndex(stop => value <= stop);
+  if (upper === -1) return hexToRgb(colors.at(-1));
+  if (upper === 0) return hexToRgb(colors[0]);
+  const fraction = (value - values[upper - 1]) / (values[upper] - values[upper - 1]);
+  const a = hexToRgb(colors[upper - 1]);
+  const b = hexToRgb(colors[upper]);
+  return {
+    r: Math.round(a.r + (b.r - a.r) * fraction),
+    g: Math.round(a.g + (b.g - a.g) * fraction),
+    b: Math.round(a.b + (b.b - a.b) * fraction)
+  };
+}
+
+function interpolateSpatialForecast(lat, lon, metric) {
+  const lonKm = 111.2 * Math.cos(lat * Math.PI / 180);
+  const radiusSquared = spatialSupportKm ** 2;
+  let sum = 0;
+  let weightSum = 0;
+  for (const point of spatialForecastPoints) {
+    const distance = ((point.lat - lat) * 111.2) ** 2 + ((point.lon - lon) * lonKm) ** 2;
+    const value = point.day[metric];
+    if (distance < 0.000001) return value;
+    if (!Number.isFinite(value) || distance >= radiusSquared) continue;
+    const weight = (1 - distance / radiusSquared) ** 2 / distance;
+    sum += weight * value;
+    weightSum += weight;
+  }
+  return weightSum ? Number((sum / weightSum).toFixed(1)) : null;
+}
+
+function spatialForecastAt(lat, lon) {
+  const max = interpolateSpatialForecast(lat, lon, "max");
+  const min = interpolateSpatialForecast(lat, lon, "min");
+  const rain = interpolateSpatialForecast(lat, lon, "rain");
+  return max === null && min === null && rain === null ? null : { max, min, rain };
+}
+
+function drawSpatialForecast() {
+  spatialForecastOverlay?.remove();
+  if (spatialRasterSamples !== WEATHER_STATE.mapSamples) {
+    spatialRasterSamples = WEATHER_STATE.mapSamples;
+    spatialRasters.clear();
+  }
+  spatialForecastPoints = [];
+  if (!spatialForecastBounds) return;
+  const date = operationalMapDate();
+  for (const sample of WEATHER_STATE.mapSamples.values()) {
+    const day = sample.daily.find(row => row.date === date);
+    if (day) spatialForecastPoints.push({ lat: sample.lat, lon: sample.lon, day });
+  }
+  const [metric] = mapLayerInfo();
+  if (!spatialForecastPoints.some(point => Number.isFinite(point.day[metric]))) return;
+  const key = `${date}:${currentLayer}`;
+  if (!spatialRasters.has(key)) spatialRasters.set(key, renderSpatialRaster(metric));
+  if (!map.getPane("spatialForecastPane")) map.createPane("spatialForecastPane").style.zIndex = 410;
+  spatialForecastOverlay = L.imageOverlay(spatialRasters.get(key), spatialForecastBounds, {
+    pane: "spatialForecastPane", opacity: 0.71, className: "spatial-forecast-overlay",
+    alt: "Interpolated forecast clipped to India"
+  }).addTo(map);
+}
+
+function renderSpatialRaster(metric) {
+  // Render once in the Leaflet CRS so zoom and pan transform the mask and field together.
+  const northwest = map.project(spatialForecastBounds.getNorthWest(), 0);
+  const southeast = map.project(spatialForecastBounds.getSouthEast(), 0);
+  const extent = southeast.subtract(northwest);
+  const width = 360;
+  const height = Math.round(width * extent.y / extent.x);
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  const image = ctx.createImageData(width, height);
+  const longitudes = Array.from({ length: width }, (_, x) =>
+    map.unproject([northwest.x + (x + 0.5) * extent.x / width, northwest.y], 0).lng);
+  for (let y = 0; y < height; y++) {
+    const { lat } = map.unproject([northwest.x, northwest.y + (y + 0.5) * extent.y / height], 0);
+    for (let x = 0; x < width; x++) {
+      const value = interpolateSpatialForecast(lat, longitudes[x], metric);
+      if (value === null) continue;
+      const { r, g, b } = spatialMapColor(value, currentLayer);
+      const offset = (y * width + x) * 4;
+      image.data[offset] = r;
+      image.data[offset + 1] = g;
+      image.data[offset + 2] = b;
+      image.data[offset + 3] = 255;
+    }
+  }
+  const field = document.createElement("canvas");
+  field.width = width;
+  field.height = height;
+  field.getContext("2d").putImageData(image, 0, 0);
+  drawGeoJsonPath(ctx, location => {
+    const point = map.project(location, 0).subtract(northwest);
+    return L.point(point.x * width / extent.x, point.y * height / extent.y);
+  });
+  ctx.clip("evenodd");
+  ctx.drawImage(field, 0, 0);
+
+  return canvas.toDataURL();
+}
+
+function mapLayerInfo() {
+  return {
+    max_temp: ["max", "Maximum temperature", "°C"],
+    min_temp: ["min", "Minimum temperature", "°C"],
+    rainfall: ["rain", "Rainfall", " mm"]
+  }[currentLayer];
+}
+
+function sampleDay(id) {
+  const source = WEATHER_STATE.location?.id === id && WEATHER_STATE.data
+    ? WEATHER_STATE.data : WEATHER_STATE.mapSamples.get(id);
+  return source?.daily.find(row => row.date === operationalMapDate());
+}
+
+function showMapWeatherTooltip(target) {
+  tooltipTarget = target;
+  const element = document.getElementById("map-hover-info");
+  element.replaceChildren();
+  const heading = document.createElement("strong");
+  heading.textContent = target.name;
+  element.append(heading);
+  function line(text, className) {
+    const item = document.createElement("span");
+    item.textContent = text;
+    if (className) item.className = className;
+    element.append(item);
+  }
+  const [metric, label, unit] = mapLayerInfo();
+  if (isOperationalMap()) {
+    const date = operationalMapDate();
+    const day = target.region ? spatialForecastAt(target.lat, target.lon) :
+      sampleDay(target.id) ?? target.reading?.data.daily.find(row => row.date === date);
+    line(label);
+    line(weatherValue(day?.[metric], unit), "map-weather-value");
+    if (day) {
+      line(`High ${weatherValue(day.max, "°C")} · Low ${weatherValue(day.min, "°C")} · Rain ${weatherValue(day.rain, " mm")}`);
+    } else {
+      line(target.loading || WEATHER_STATE.mapStatus === "loading" ? "Loading forecast…" : "Forecast unavailable");
+    }
+    const isSelectedReading = WEATHER_STATE.location?.id === target.id && WEATHER_STATE.data;
+    const stale = (isSelectedReading ? WEATHER_STATE.status :
+      target.reading?.status ?? WEATHER_STATE.mapStatus) === "stale";
+    const kind = target.region ? "Interpolated estimate" : "Point forecast";
+    line(`${weatherDateLabel(date)} · Open-Meteo${stale ? " (stale)" : ""}`);
+    line(`${kind} · ${target.lat.toFixed(2)}°, ${target.lon.toFixed(2)}°`);
+  } else {
+    line(label);
+    line(weatherValue(getLayerValue(target.research), unit), "map-weather-value");
+    line(currentPage === "prediction" ? "CMIP6 projection view" :
+      currentPage === "whatif" ? "What-If simulation" : "Research snapshot");
+  }
+  element.hidden = false;
+}
+
+function hideMapWeatherTooltip() {
+  tooltipTarget = null;
+  document.getElementById("map-hover-info").hidden = true;
+}
+
+function mapFeatureName(feature) {
+  return feature.properties.STNAME_SH || feature.properties.STNAME ||
+    feature.properties.NAME_1 || feature.properties.ST_NM || "India";
+}
+
+function buildChoropleth(scale = COLOR_SCALES[currentLayer]) {
+  if (!indiaGeoData || !map) return;
   if (choroplethLayer) map.removeLayer(choroplethLayer);
   if (!map.getPane("stateBoundariesPane")) {
-    const pane = map.createPane("stateBoundariesPane");
-    pane.style.zIndex = 430;
+    map.createPane("stateBoundariesPane").style.zIndex = 430;
   }
-
-  const scale = COLOR_SCALES[currentLayer] || COLOR_SCALES["max_temp"];
-  const canvasRenderer = L.canvas({ padding: 0.5 });
-
+  const renderer = L.canvas({ pane: "stateBoundariesPane", padding: 0.5 });
   choroplethLayer = L.geoJSON(indiaGeoData, {
-    pane: "stateBoundariesPane",
-    renderer: canvasRenderer,
-    smoothFactor: 1.5,
+    renderer,
+    bubblingMouseEvents: false,
     style: feature => {
-      const d = getStateData(feature);
-      const val = getLayerValue(d);
-      const colorHex = scaleColor(val, scale);
-
+      if (isOperationalMap()) {
+        return { fillColor: "#ffffff", fillOpacity: 0, color: "#26394b", weight: 0.8 };
+      }
+      const value = getLayerValue(getStateData(feature));
       return {
-        fillColor: colorHex,
-        fillOpacity: 0.75,
-        color: "rgba(15, 23, 42, 0.95)",
-        weight: 0.6,
-        opacity: 1.0,
-        className: "state-polygon-feature"
+        fillColor: scale && Number.isFinite(value) ? scaleColor(value, scale) : "#97aabb",
+        fillOpacity: Number.isFinite(value) ? 0.67 : 0.2,
+        color: "#22384a", weight: 0.8
       };
     },
     onEachFeature: (feature, layer) => {
-      layer.on("mouseover", () => layer.setStyle({ weight: 1.5, color: "#ffffff", fillOpacity: 0.88 }));
-      layer.on("mouseout", () => {
-        layer.setStyle({ weight: 0.6, color: "rgba(15, 23, 42, 0.95)", fillOpacity: 0.75 });
+      const name = mapFeatureName(feature);
+      const regionId = mapStateName(feature);
+      layer.on("mouseover", () => {
+        layer.setStyle({ weight: 2, color: "#f8fafc" });
       });
-
-      const d = getStateData(feature);
-      const name = feature.properties.NAME_1 || "–";
-      layer.bindTooltip(
-        `<div class="map-tooltip-inner">
-           <strong>${name}</strong>
-           <span>Max ${d.maxTemp}°C · Min ${d.minTemp}°C</span>
-           <span>Rain ${d.rainfall} mm/day</span>
-         </div>`,
-        { className: "map-tooltip", sticky: true }
-      );
+      layer.on("mouseover mousemove", ({ latlng }) => {
+        if (!isOperationalMap() && tooltipTarget?.id === regionId) return;
+        showMapWeatherTooltip({ id: regionId, name, region: true, lat: latlng.lat, lon: latlng.lng,
+          research: getStateData(feature) });
+      });
+      layer.on("mouseout", () => {
+        choroplethLayer.resetStyle(layer);
+        hideMapWeatherTooltip();
+      });
+      layer.on("click", event => {
+        if (!isOperationalMap()) return;
+        const { lat, lng } = event.latlng;
+        const point = operationalMapPoint(`${name} · ${lat.toFixed(3)}°, ${lng.toFixed(3)}°`, lat, lng);
+        selectOperationalWeather(point, { origin: "map-click" });
+      });
     }
   }).addTo(map);
-
-  // ALL STATE GLOW & BLOOM LAYERS REMOVED
 }
 
-// ═══════════════════════════════════════════════════════════════
-//  WEATHER CANVAS (IMAGE CLOUDS USING `cloud.png` + RAIN)
-// ═══════════════════════════════════════════════════════════════
+function createWeatherMarker(location, selected = false) {
+  const icon = L.divIcon({
+    className: selected ? "wx-map-marker wx-map-marker-selected" : "wx-map-marker",
+    iconSize: [20, 20]
+  });
+  const marker = L.marker([location.lat, location.lon], { icon, title: location.name, alt: location.name,
+    zIndexOffset: selected ? 500 : 0 });
+  const show = () => {
+    const target = { ...location };
+    showMapWeatherTooltip(target);
+    if (selected || featuredMapCities.has(location.id)) return;
+    // At closer zooms, request additional cities only if the pointer stays on the marker.
+    setTimeout(async () => {
+      if (tooltipTarget !== target) return;
+      target.loading = true;
+      showMapWeatherTooltip(target);
+      try { target.reading = await getOperationalWeather(location); } catch {}
+      target.loading = false;
+      if (tooltipTarget === target) showMapWeatherTooltip(target);
+    }, 180);
+  };
+  marker.on("mouseover", show).on("mouseout", hideMapWeatherTooltip);
+  marker.on("add", () => {
+    const element = marker.getElement();
+    element.removeAttribute("title");
+    element.setAttribute("aria-label", location.name);
+    element.dataset.weatherLocation = location.id;
+    element.addEventListener("focus", show);
+    element.addEventListener("blur", hideMapWeatherTooltip);
+  });
+  marker.on("click", () => selectOperationalWeather(location, { origin: "map-click" }));
+  return marker;
+}
+
+function initOperationalMapMarkers() {
+  for (const id of Object.keys(MASTER_CITIES)) {
+    if (id !== "all") operationalMarkers.set(id, createWeatherMarker(operationalLocation(id)));
+  }
+  syncOperationalMapMarkers();
+}
+
+function syncOperationalMapMarkers() {
+  const operational = isOperationalMap();
+  const zoom = map.getZoom();
+  for (const [id, marker] of operationalMarkers) {
+    const visible = featuredMapCities.has(id) || (zoom >= 7 && map.getBounds().contains(marker.getLatLng()));
+    const active = id === WEATHER_STATE.location?.id;
+    if (operational && visible && !active) {
+      if (!map.hasLayer(marker)) marker.addTo(map);
+    } else if (map.hasLayer(marker)) {
+      marker.remove();
+    }
+  }
+}
+
+function markOperationalLocation(location, origin) {
+  if (!map) return;
+  if (selectedMarker) selectedMarker.remove();
+  selectedMarker = null;
+  hideMapWeatherTooltip();
+  syncOperationalMapMarkers();
+  if (location.id === "all") {
+    if (origin === "selector") {
+      const { lat, lon, zoom } = REGION_INFO.all;
+      map.setView([lat, lon], zoom);
+    }
+    return;
+  }
+  selectedMarker = createWeatherMarker(location, true);
+  if (isOperationalMap()) selectedMarker.addTo(map);
+  const point = [location.lat, location.lon];
+  if ((origin === "boot" || origin === "selector") && !map.getBounds().pad(-0.18).contains(point)) {
+    map.setView(point, map.getZoom());
+  }
+}
+
+function updateWeatherMapMode() {
+  if (!map) return;
+  hideMapWeatherTooltip();
+  const operational = isOperationalMap();
+  syncOperationalMapMarkers();
+  if (operational) {
+    selectedMarker?.addTo(map);
+  } else {
+    selectedMarker?.remove();
+  }
+  renderGrid(currentLayer);
+}
+
+let renderedMapDate;
+let renderedMapSamples;
+let renderedMapStatus;
+let renderedGeometryStatus;
+let renderedBoundaryMode;
+function renderOperationalMapState() {
+  if (!map || !isOperationalMap()) return;
+  const date = operationalMapDate();
+  if (renderedMapDate !== date || renderedMapSamples !== WEATHER_STATE.mapSamples || renderedMapStatus !== WEATHER_STATE.mapStatus || renderedGeometryStatus !== mapGeometryStatus) renderGrid(currentLayer);
+  else if (tooltipTarget) showMapWeatherTooltip(tooltipTarget);
+}
+
+function drawOperationalClouds() {
+  if (!wxCtx || !map) return;
+  wxCtx.clearRect(0, 0, wxCanvas.width, wxCanvas.height);
+  if (!showCloudsOnMap || !cloudImgLoaded) return;
+  for (const id of Object.keys(STATE_CENTERS)) {
+    const cover = sampleDay(id)?.cloud;
+    if (!(cover > 0)) continue;
+    const point = map.latLngToContainerPoint(STATE_CENTERS[id]);
+    const size = 16 + cover * 0.28;
+    wxCtx.globalAlpha = Math.min(0.88, cover / 100);
+    wxCtx.drawImage(cloudImg, point.x - size / 2, point.y - size / 3, size, size * 0.66);
+  }
+  wxCtx.globalAlpha = 1;
+}
+
 function initWeatherCanvas() {
   wxCanvas = document.createElement("canvas");
   wxCanvas.id = "wx-canvas";
@@ -685,6 +986,7 @@ function buildWeatherEffects() {
 function drawStaticClouds() {
   if (!wxCtx || !wxCanvas || !map) return;
   wxCtx.clearRect(0, 0, wxCanvas.width, wxCanvas.height);
+  if (isOperationalMap()) { drawOperationalClouds(); return; }
   if (!showCloudsOnMap || !cloudImgLoaded) return;
 
   const zoom = map.getZoom();
@@ -847,6 +1149,7 @@ function toggleMapCloudsBtn() {
   const btn = document.getElementById("btn-toggle-clouds");
   if (btn) {
     btn.classList.toggle("active", newState);
+    btn.setAttribute("aria-pressed", String(newState));
   }
 }
 
@@ -869,51 +1172,81 @@ function toggleMapHUD() {
 // ═══════════════════════════════════════════════════════════════
 function renderGrid(layerKey) {
   currentLayer = layerKey;
-  buildChoropleth();
-  drawHeatmap();
-  updateLegend(COLOR_SCALES[layerKey], layerKey);
+  if (!map) return;
+  const operational = isOperationalMap();
+  renderedMapDate = operationalMapDate();
+  renderedMapSamples = WEATHER_STATE.mapSamples;
+  renderedMapStatus = WEATHER_STATE.mapStatus;
+  renderedGeometryStatus = mapGeometryStatus;
+  hmCanvas.style.display = operational ? "none" : "";
+  const scale = COLOR_SCALES[layerKey];
+  if (!operational || !choroplethLayer || renderedBoundaryMode !== operational) {
+    buildChoropleth(scale);
+    renderedBoundaryMode = operational;
+  }
+  if (operational) {
+    drawSpatialForecast();
+    drawOperationalClouds();
+  } else {
+    spatialForecastOverlay?.remove();
+    drawHeatmap();
+    buildWeatherEffects();
+    startAnim();
+  }
+  updateLegend(scale);
+  if (tooltipTarget) showMapWeatherTooltip(tooltipTarget);
 }
 
 function switchLayer(layerKey) {
   renderGrid(layerKey);
-  document.querySelectorAll(".layer-btn").forEach(b =>
-    b.classList.toggle("active", b.dataset.layer === layerKey)
-  );
+  document.querySelectorAll(".layer-btn").forEach(button => {
+    const active = button.dataset.layer === layerKey;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-pressed", String(active));
+  });
 }
 
 function updateLegend(scale) {
-  const g = document.getElementById("legend-gradient");
-  const mn = document.getElementById("legend-min");
-  const mid = document.getElementById("legend-mid");
-  const mx = document.getElementById("legend-max");
-  if (!g) return;
-  g.style.background = `linear-gradient(90deg,${scale.stops.join(",")})`;
-  mn.textContent = scale.min + scale.unit;
-  mid.textContent = scale.midLabel;
-  mx.textContent = scale.max + scale.unit;
-}
-
-function flyToRegion(regionKey) {
-  const city = (typeof MASTER_CITIES !== "undefined" && MASTER_CITIES[regionKey])
-    ? MASTER_CITIES[regionKey]
-    : (REGION_INFO[regionKey] || REGION_INFO["all"]);
-
-  if (city) {
-    const zoomLevel = regionKey === "all" ? 5 : 8;
-    map.flyTo([city.lat, city.lon], zoomLevel, { animate: true, duration: 1.2 });
-  }
-}
-
-function updateChartsForRegion(regionKey) {
-  const off = {
-    ahmedabad: { max: 3, min: 2 }, delhi: { max: 5, min: 3 },
-    mumbai: { max: -2, min: -1 }, chennai: { max: -1, min: -2 },
-    kolkata: { max: 1, min: 1 }, bengaluru: { max: -4, min: -3 },
-    jaipur: { max: 7, min: 4 }, bhubaneswar: { max: 2, min: 0 },
-  }[regionKey] || { max: 0, min: 0 };
-
-  updateTempChartData(
-    FORECAST_7DAY.map(d => +(d.max_temp + off.max + (Math.random() - .5)).toFixed(1)),
-    FORECAST_7DAY.map(d => +(d.min_temp + off.min + (Math.random() - .5)).toFixed(1))
-  );
+  const operational = isOperationalMap();
+  const gradient = document.getElementById("legend-gradient");
+  const [, label, unit] = mapLayerInfo();
+  const palette = spatialPalettes[currentLayer];
+  const [metric] = mapLayerInfo();
+  const values = spatialForecastPoints.map(point => point.day[metric]).filter(Number.isFinite);
+  const dry = operational && metric === "rain" && values.length && values.every(value => value === 0);
+  const stops = operational ? palette.colors : scale.stops;
+  gradient.style.background = dry ? dryMapColor : `linear-gradient(90deg,${stops.join(",")})`;
+  gradient.closest(".legend-bar").hidden = operational && !values.length;
+  setText("map-legend-title", label);
+  const legendValues = dry ? [0] : operational ? palette.values : [scale.min, (scale.min + scale.max) / 2, scale.max];
+  document.getElementById("legend-labels").replaceChildren(...legendValues.map((value, index) => {
+    const caption = document.createElement("span");
+    const upperLimit = operational && !dry && index === legendValues.length - 1;
+    caption.textContent = `${value}${upperLimit ? "+" : ""}${unit}`;
+    return caption;
+  }));
+  setText("map-resolution", operational ? "Interpolated estimate" : "Research map");
+  document.getElementById("map-dry-key").hidden = !operational || metric !== "rain" || !values.length || dry;
+  document.getElementById("map-missing-key").hidden = !operational || !values.length;
+  const coverage = values.length ? `Open-Meteo · ${values.length} samples · ${weatherDateLabel(operationalMapDate())}` :
+    `No ${label.toLowerCase()} samples for ${weatherDateLabel(operationalMapDate())}`;
+  const statuses = {
+    idle: "Regional forecasts pending",
+    loading: "Loading regional forecasts…",
+    ready: coverage,
+    cached: `${coverage} · cached`,
+    partial: `${coverage} · partial coverage`,
+    stale: `${coverage} · last successful download`,
+    error: WEATHER_STATE.mapError || "Regional forecasts unavailable"
+  };
+  const geometryMessage = {
+    idle: "India boundary pending",
+    loading: "Loading India boundary…",
+    error: "India boundary unavailable. Refresh weather to retry."
+  }[mapGeometryStatus];
+  const age = WEATHER_STATE.mapUpdatedAt ?
+    ` · oldest batch ${Math.max(0, Math.floor((Date.now() - WEATHER_STATE.mapUpdatedAt) / 60000))} min old` : "";
+  setText("map-data-status", operational ?
+    geometryMessage || `${statuses[WEATHER_STATE.mapStatus]}${dry ? " · No rain forecast across sampled coverage" : ""}${age}` :
+    "Research data");
 }

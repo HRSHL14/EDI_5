@@ -26,8 +26,9 @@ plots_insat/
 plots_rainfall/
 plots_bhadali/
 
-# Cache
+# Cache & Env
 .cache/
+.env
 
 # IDE
 .vscode/

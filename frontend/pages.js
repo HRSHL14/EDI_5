@@ -11,10 +11,6 @@
 // STATE
 // ══════════════════════════════════════════
 let currentPage = "dashboard";
-let forecastSelDay = 0;          // index into FORECAST_7DAY_EXTENDED
-let forecastCityKey = "all";
-let activeForecastData = null;   // Real-time forecast data from Open-Meteo API
-const forecastCache = {};        // Session cache to prevent redundant API hits
 let alertFilterStatus = "all";
 let alertFilterSev = "all";
 let reportCityKey = "all";
@@ -67,7 +63,7 @@ const CLIMATE_SOLUTIONS = [
       const buildings = (pop * 1000) / 10; // 1 building per 10 people in Millions
       const capacity = 25000; // 25,000 Litres
       const harvestedWater = (buildings * capacity) / 1000; // in Million Litres
-      return `Participating buildings: <strong>${buildings.toFixed(1)} Million</strong>.<br/>Harvested Water: <strong>${harvestedWater.toLocaleString(undefined, {maximumFractionDigits: 0})} Million Litres</strong>.`;
+      return `Participating buildings: <strong>${buildings.toFixed(1)} Million</strong>.<br/>Harvested Water: <strong>${harvestedWater.toLocaleString(undefined, { maximumFractionDigits: 0 })} Million Litres</strong>.`;
     },
     offsets: { rain: 0.05, temp: 0.1 }
   },
@@ -99,7 +95,7 @@ const CLIMATE_SOLUTIONS = [
     desc: "Lower plastic waste reduces landfill emissions, prevents water pollution, and decreases open burning, improving environmental quality.",
     equation: (pop) => {
       const plasticReduced = pop * 1000 * 12; // 12 kg reduced per person annually in Million kg
-      return `Population: <strong>${(pop * 1000).toFixed(0)} Million</strong>.<br/>Plastic waste avoided: <strong>${plasticReduced.toLocaleString(undefined, {maximumFractionDigits: 0})} Million kg</strong>.`;
+      return `Population: <strong>${(pop * 1000).toFixed(0)} Million</strong>.<br/>Plastic waste avoided: <strong>${plasticReduced.toLocaleString(undefined, { maximumFractionDigits: 0 })} Million kg</strong>.`;
     },
     offsets: { ghg: 0.06, aqi: 10 }
   },
@@ -206,10 +202,10 @@ const CLIMATE_SOLUTIONS = [
 
 const DECADAL_CLIMATE_INDICATORS = {
   years: [2000, 2010, 2020, 2025, 2030, 2040, 2050, 2060, 2070, 2080, 2090, 2100],
-  co2:   [369,  390,  414,  424,  435,  460,  490,  525,  565,  615,  675,  750],  // ppm (IPCC SSP5-8.5)
-  pop:   [1.05, 1.24, 1.39, 1.44, 1.48, 1.57, 1.63, 1.68, 1.70, 1.68, 1.62, 1.53], // Billions (UN Census)
-  ghg:   [1.15, 1.29, 1.47, 1.54, 1.64, 1.84, 2.05, 2.28, 2.53, 2.80, 3.10, 3.45], // NOAA AGGI index
-  aqi:   [135,  165,  180,  195,  205,  185,  150,  115,  85,   65,   50,   40]   // PM2.5/AQI
+  co2: [369, 390, 414, 424, 435, 460, 490, 525, 565, 615, 675, 750],  // ppm (IPCC SSP5-8.5)
+  pop: [1.05, 1.24, 1.39, 1.44, 1.48, 1.57, 1.63, 1.68, 1.70, 1.68, 1.62, 1.53], // Billions (UN Census)
+  ghg: [1.15, 1.29, 1.47, 1.54, 1.64, 1.84, 2.05, 2.28, 2.53, 2.80, 3.10, 3.45], // NOAA AGGI index
+  aqi: [135, 165, 180, 195, 205, 185, 150, 115, 85, 65, 50, 40]   // PM2.5/AQI
 };
 
 function interpolateDecadalValue(year, metricKey) {
@@ -220,9 +216,9 @@ function interpolateDecadalValue(year, metricKey) {
   if (year >= yrs[yrs.length - 1]) return vals[vals.length - 1];
 
   for (let i = 0; i < yrs.length - 1; i++) {
-    if (year >= yrs[i] && year <= yrs[i+1]) {
-      const t = (year - yrs[i]) / (yrs[i+1] - yrs[i]);
-      const val = vals[i] + t * (vals[i+1] - vals[i]);
+    if (year >= yrs[i] && year <= yrs[i + 1]) {
+      const t = (year - yrs[i]) / (yrs[i + 1] - yrs[i]);
+      const val = vals[i] + t * (vals[i + 1] - vals[i]);
       return +(val).toFixed(metricKey === 'pop' ? 2 : (metricKey === 'ghg' ? 2 : 1));
     }
   }
@@ -230,8 +226,6 @@ function interpolateDecadalValue(year, metricKey) {
 }
 
 // Chart instances for non-dashboard pages (destroy/recreate on page switch)
-let forecastTempChartInst = null;
-let forecastRainChartInst = null;
 let reportTempChartInst = null;
 let reportRainChartInst = null;
 let whatifChartInst = null;
@@ -243,19 +237,12 @@ function initNavigation() {
   // Populate all city dropdowns with full LAT_LON_MAPPED_TABLE registry
   populateAllCityDropdowns();
 
-  // Wire live search inputs for both Topnav Global search and HUD city search
-  wireCitySearch("global-city-search", "region-select");
-  wireCitySearch("hud-city-search", "region-select");
-
   document.querySelectorAll(".nav-link").forEach(btn => {
     btn.addEventListener("click", () => {
       const page = btn.dataset.page;
       if (page !== currentPage) showPage(page);
     });
   });
-
-  // Sync the global map city dropdown with per-page city selects
-  syncCitySelects();
 
   // Set today's date on date inputs
   const todayISO = new Date().toISOString().split("T")[0];
@@ -265,8 +252,6 @@ function initNavigation() {
   });
 
   // Wire city dropdowns on all pages
-  wireCitySelect("dashboard-city-select", onDashboardCityChange);
-  wireCitySelect("forecast-city-select", onForecastCityChange);
   wireCitySelect("whatif-city-select", onWhatIfCityChange);
   wireCitySelect("report-city-select", onReportCityChange);
   wireCitySelect("prediction-city-select", onPredictionCityChange);
@@ -274,10 +259,6 @@ function initNavigation() {
   // Wire report date change
   document.getElementById("report-date-input")
     ?.addEventListener("change", e => renderReportData(reportCityKey, e.target.value));
-
-  // Wire whatif date change
-  document.getElementById("whatif-date-input")
-    ?.addEventListener("change", () => resetWhatIfResults());
 
   // Wire Download PDF
   document.getElementById("download-pdf-btn")
@@ -310,6 +291,7 @@ function showPage(name) {
   }
 
   currentPage = name;
+  document.getElementById("map-forecast-date-control").hidden = name === "dashboard";
 
   // Map mode tag
   const modeLabels = {
@@ -329,12 +311,12 @@ function showPage(name) {
   }
 
   // Page-specific init (only on first load or data-change triggers)
-  if (name === "forecast") initForecastPage();
+  updateWeatherMapMode();
   if (name === "prediction") initPredictionPage();
   if (name === "whatif") initWhatIfPage();
   if (name === "alerts") initAlertsPage();
   if (name === "reports") initReportsPage();
-  if (name === "about") lucide.createIcons();
+  if (name === "about") window.lucide?.createIcons();
 
   // Scroll content-col to top
   const col = document.getElementById("content-col");
@@ -383,39 +365,6 @@ function wireCitySelect(id, handler) {
   document.getElementById(id)?.addEventListener("change", e => handler(e.target.value));
 }
 
-function wireCitySearch(inputId, selectId) {
-  const input = document.getElementById(inputId);
-  const select = document.getElementById(selectId);
-  if (!input || !select) return;
-
-  input.addEventListener("input", e => {
-    const q = e.target.value.toLowerCase().trim();
-    select.innerHTML = "";
-
-    let matchCount = 0;
-    Object.entries(MASTER_CITIES).forEach(([key, cityData]) => {
-      const matchName = cityData.name.toLowerCase();
-      const matchState = (cityData.state || "").toLowerCase();
-      const matchCoords = `${cityData.lat},${cityData.lon}`;
-
-      if (!q || matchName.includes(q) || matchState.includes(q) || matchCoords.includes(q)) {
-        const opt = document.createElement("option");
-        opt.value = key;
-        opt.textContent = key === "all"
-          ? `🇮🇳 ${cityData.name}`
-          : `📍 ${cityData.name} (${cityData.lat}°N, ${cityData.lon}°E)`;
-        select.appendChild(opt);
-        matchCount++;
-      }
-    });
-
-    if (matchCount > 0) {
-      select.selectedIndex = 0;
-      select.dispatchEvent(new Event("change"));
-    }
-  });
-}
-
 function makeSelectSearchable(selectId) {
   const select = document.getElementById(selectId);
   if (!select || select.dataset.searchableInit) return;
@@ -426,7 +375,9 @@ function makeSelectSearchable(selectId) {
   const wrapper = document.createElement("div");
   wrapper.className = "custom-select-wrapper";
 
-  const trigger = document.createElement("div");
+  const trigger = document.createElement("button");
+  trigger.type = "button";
+  trigger.setAttribute("aria-expanded", "false");
   trigger.className = "custom-select-trigger";
 
   const currentCity = MASTER_CITIES[select.value] || MASTER_CITIES["all"];
@@ -450,13 +401,14 @@ function makeSelectSearchable(selectId) {
     optionsContainer.innerHTML = "";
     const q = filterQuery.toLowerCase().trim();
 
-    Object.entries(MASTER_CITIES).forEach(([key, cityData]) => {
+    [...Object.entries(MASTER_CITIES), ...[...select.options].filter(o => o.dataset.mapPoint).map(o => [o.value, operationalLocation(o.value)])].forEach(([key, cityData]) => {
       const matchName = cityData.name.toLowerCase();
       const matchState = (cityData.state || "").toLowerCase();
       const matchCoords = `${cityData.lat},${cityData.lon}`;
 
       if (!q || matchName.includes(q) || matchState.includes(q) || matchCoords.includes(q)) {
-        const item = document.createElement("div");
+        const item = document.createElement("button");
+        item.type = "button";
         item.className = "custom-select-option" + (select.value === key ? " selected" : "");
         item.innerHTML = `
           <span>${key === 'all' ? '🇮🇳' : '📍'} ${cityData.name}</span>
@@ -469,6 +421,8 @@ function makeSelectSearchable(selectId) {
           select.dispatchEvent(new Event("change"));
           trigger.querySelector("span").textContent = key === "all" ? `🇮🇳 ${cityData.name}` : `📍 ${cityData.name}`;
           dropdown.classList.remove("open");
+          trigger.setAttribute("aria-expanded", "false");
+          trigger.focus();
         });
 
         optionsContainer.appendChild(item);
@@ -488,9 +442,13 @@ function makeSelectSearchable(selectId) {
   trigger.addEventListener("click", (e) => {
     e.stopPropagation();
     document.querySelectorAll(".custom-select-dropdown.open").forEach(d => {
-      if (d !== dropdown) d.classList.remove("open");
+      if (d !== dropdown) {
+        d.classList.remove("open");
+        d.previousElementSibling?.setAttribute("aria-expanded", "false");
+      }
     });
     const isOpen = dropdown.classList.toggle("open");
+    trigger.setAttribute("aria-expanded", String(isOpen));
     if (isOpen) {
       searchInput.value = "";
       renderOptions();
@@ -503,477 +461,73 @@ function makeSelectSearchable(selectId) {
   });
 
   select.addEventListener("change", () => {
-    const active = MASTER_CITIES[select.value] || MASTER_CITIES["all"];
+    const active = operationalLocation(select.value) || MASTER_CITIES.all;
     trigger.querySelector("span").textContent = select.value === "all" ? `🇮🇳 ${active.name}` : `📍 ${active.name}`;
     renderOptions();
   });
 
-  document.addEventListener("click", (e) => {
+  select.addEventListener("sync-ui", () => {
+    const active = operationalLocation(select.value) || MASTER_CITIES.all;
+    trigger.querySelector("span").textContent = select.value === "all" ? `🇮🇳 ${active.name}` : `📍 ${active.name}`;
+    renderOptions();
+  });
+
+  wrapper.addEventListener("keydown", e => {
+    if (e.key === "Escape" && dropdown.classList.contains("open")) {
+      dropdown.classList.remove("open");
+      trigger.setAttribute("aria-expanded", "false");
+      trigger.focus();
+    }
+  });
+  document.addEventListener("click", e => {
     if (!wrapper.contains(e.target)) {
       dropdown.classList.remove("open");
+      trigger.setAttribute("aria-expanded", "false");
     }
   });
 }
 
-function syncCitySelects() {
-  // Keep the map's region-select as master; all page selects mirror it
-  const master = document.getElementById("region-select");
-  master?.addEventListener("change", e => {
-    const v = e.target.value;
-    ["dashboard-city-select", "forecast-city-select",
-      "whatif-city-select", "report-city-select", "prediction-city-select"].forEach(id => {
-        const el = document.getElementById(id);
-        if (el) el.value = v;
-      });
-  });
-}
-
-function onDashboardCityChange(city) {
-  // Mirror to map
-  const master = document.getElementById("region-select");
-  if (master) { master.value = city; master.dispatchEvent(new Event("change")); }
-  updateDashboardComparison(city);
-}
-
-function onForecastCityChange(city) {
-  forecastCityKey = city;
-  const master = document.getElementById("region-select");
-  if (master) { master.value = city; master.dispatchEvent(new Event("change")); }
-  loadForecastData(city);
-}
-
 function onWhatIfCityChange(city) {
   whatifCityKey = city;
-  const master = document.getElementById("region-select");
-  if (master) { master.value = city; master.dispatchEvent(new Event("change")); }
   const dateInput = document.getElementById("whatif-date-input");
   loadWhatIfData(city, dateInput?.value || new Date().toISOString().split("T")[0]);
 }
 
 function onReportCityChange(city) {
   reportCityKey = city;
-  const master = document.getElementById("region-select");
-  if (master) { master.value = city; master.dispatchEvent(new Event("change")); }
   const dateEl = document.getElementById("report-date-input");
   renderReportData(city, dateEl?.value || new Date().toISOString().split("T")[0]);
 }
 
-// ══════════════════════════════════════════
-// DASHBOARD DAILY COMPARISON
-// ══════════════════════════════════════════
-function renderDashboardComparison() {
-  updateDashboardComparison("all");
-  // Set date subtitle from actual displayed data date
-  const sub = document.getElementById("dashboard-date-sub");
-  if (sub) {
-    const iso = (typeof CLIMATE_DATA !== "undefined" && CLIMATE_DATA.date) ? CLIMATE_DATA.date : null;
-    const d = iso ? new Date(iso + "T00:00:00") : new Date();
-    const label = d.toLocaleDateString("en-IN", {
-      weekday: "long", day: "numeric", month: "long", year: "numeric"
-    });
-    const tag = (typeof CLIMATE_DATA !== "undefined" && CLIMATE_DATA.is_live_api) ? " · Live Open-Meteo" : " · Model Snapshot";
-    sub.textContent = label + tag;
-  }
-}
-
-function updateDashboardComparison(cityKey) {
-  const values = typeof getCityModelValues === "function"
-    ? getCityModelValues(cityKey)
-    : (() => {
-      const off = CITY_FORECAST_DATA[cityKey]?.offsets || { max: 0, min: 0, rain: 0, hum: 0 };
-      const s = CLIMATE_DATA.all_india_summary;
-      return {
-        maxTemp: +(s.max_temp + off.max).toFixed(1),
-        minTemp: +(s.min_temp + (off.min || 0)).toFixed(1),
-        rainfall: Math.max(0, +(s.rainfall_24h + off.rain).toFixed(1)),
-        humidity: Math.max(0, Math.min(100, s.humidity + (off.hum || 0)))
-      };
-    })();
-
-  const todayMax = values.maxTemp;
-  const todayMin = values.minTemp;
-  const todayRain = values.rainfall;
-  const todayHum = values.humidity;
-
-  // Yesterday deltas
-  const deltas = { max: +1.2, min: +0.6, rain: -4.3, hum: -2 };
-
-  setText("comp-max", `${todayMax}°C`);
-  setText("comp-min", `${todayMin}°C`);
-  setText("comp-rain", `${Math.max(0, todayRain)} mm`);
-  setText("comp-hum", `${todayHum}%`);
-
-  setCompDelta("comp-max-delta", deltas.max, "°C");
-  setCompDelta("comp-min-delta", deltas.min, "°C");
-  setCompDelta("comp-rain-delta", deltas.rain, " mm");
-  setCompDelta("comp-hum-delta", deltas.hum, "%");
-}
-
-function setCompDelta(id, delta, unit) {
-  const el = document.getElementById(id);
-  if (!el) return;
-  const pos = delta > 0;
-  el.className = "comp-delta " + (pos ? "up" : "down");
-  el.textContent = (pos ? "↑ +" : "↓ ") + delta.toFixed(1) + unit;
-}
-
-// ══════════════════════════════════════════
-// FORECAST PAGE
-// ══════════════════════════════════════════
-// ── FETCH LIVE FORECAST DATA FROM OPEN-METEO ──
-async function loadForecastData(cityKey) {
-  const sourceTag = document.getElementById("forecast-model-tag");
-  if (sourceTag) {
-    sourceTag.textContent = "Fetching Live...";
-    sourceTag.className = "model-tag loading";
-  }
-
-  const container = document.getElementById("forecast-calendar");
-  if (container) {
-    container.innerHTML = `
-      <div style="grid-column: span 7; display: flex; align-items: center; justify-content: center; padding: 30px; gap: 10px; color: #8ba3c7; font-family: var(--font-primary);">
-        <i data-lucide="loader-2" class="animate-spin" style="animation: spin 1.5s linear infinite; width: 18px; height: 18px;"></i>
-        <span>Connecting to satellite feed...</span>
-      </div>
-    `;
-    lucide.createIcons();
-  }
-
-  // Get coordinates
-  const info = REGION_INFO[cityKey];
-  const lat = info ? info.lat : 22.5;
-  const lon = info ? info.lon : 82.0;
-
-  // Check cache first
-  if (forecastCache[cityKey]) {
-    activeForecastData = forecastCache[cityKey].data;
-    if (sourceTag) {
-      sourceTag.textContent = forecastCache[cityKey].source;
-      sourceTag.className = "model-tag live-badge";
-    }
-    renderForecastCalendar();
-    if (forecastSelDay >= activeForecastData.length) forecastSelDay = 0;
-    renderForecastDayStats(forecastSelDay);
-    renderForecastTempChart();
-    renderForecastRainChart();
-    return;
-  }
-
-  try {
-    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,relative_humidity_2m_max,wind_speed_10m_max&timezone=Asia/Kolkata`;
-    const res = await fetch(url);
-    if (!res.ok) throw new Error("Network response error");
-    const data = await res.json();
-
-    if (!data.daily || !data.daily.time || data.daily.time.length < 7) {
-      throw new Error("Invalid forecast structure");
-    }
-
-    const fetchedData = data.daily.time.slice(0, 7).map((timeStr, i) => {
-      const d = new Date(timeStr + 'T00:00:00');
-      const maxT = data.daily.temperature_2m_max[i] ?? 30.0;
-      const minT = data.daily.temperature_2m_min[i] ?? 20.0;
-      const rain = data.daily.precipitation_sum[i] ?? 0.0;
-      const hum = data.daily.relative_humidity_2m_max[i] ?? 60;
-      const wind = data.daily.wind_speed_10m_max[i] ?? 10;
-
-      return {
-        date: d,
-        dateLabel: d.toLocaleDateString("en-IN", { weekday: "short", month: "short", day: "numeric" }),
-        dateISO: timeStr,
-        max_temp: maxT,
-        min_temp: minT,
-        rainfall: rain,
-        humidity: hum,
-        wind_speed: wind,
-        condition: getConditionFromData(maxT, rain)
-      };
-    });
-
-    activeForecastData = fetchedData;
-    const sourceLabel = cityKey === "all" ? "Live API (India Avg)" : "Live Open-Meteo API";
-    forecastCache[cityKey] = {
-      data: fetchedData,
-      source: sourceLabel
-    };
-
-    if (sourceTag) {
-      sourceTag.textContent = sourceLabel;
-      sourceTag.className = "model-tag live-badge";
-    }
-  } catch (err) {
-    console.warn("Forecast API failed, falling back to offline model data", err);
-    // Offline fallback: Use the original static baseline offsets
-    const base = new Date();
-    base.setHours(0, 0, 0, 0);
-    const maxBase  = [37.4, 38.1, 39.0, 38.5, 36.8, 35.2, 34.9];
-    const minBase  = [24.8, 25.3, 26.1, 25.7, 24.0, 23.5, 23.2];
-    const rainBase = [18.2,  0.0,  2.4, 35.6, 12.0, 46.8,  8.1];
-    const humBase  = [68,    62,   58,   75,   71,   82,    65  ];
-    const windBase = [12,    18,   14,    9,   22,   28,    16  ];
-
-    const off = CITY_FORECAST_DATA[cityKey]?.offsets || { max: 0, min: 0, rain: 0, hum: 0 };
-
-    activeForecastData = Array.from({ length: 7 }, (_, i) => {
-      const d = new Date(base);
-      d.setDate(base.getDate() + i);
-      const adjMax = +(maxBase[i] + off.max).toFixed(1);
-      const adjRain = Math.max(0, +(rainBase[i] + off.rain).toFixed(1));
-      return {
-        date: d,
-        dateLabel: d.toLocaleDateString("en-IN", { weekday: "short", month: "short", day: "numeric" }),
-        dateISO: d.toISOString().split("T")[0],
-        max_temp: adjMax,
-        min_temp: +(minBase[i] + (off.min || 0)).toFixed(1),
-        rainfall: adjRain,
-        humidity: Math.max(0, Math.min(100, humBase[i] + (off.hum || 0))),
-        wind_speed: windBase[i],
-        condition: getConditionFromData(adjMax, adjRain)
-      };
-    });
-
-    if (sourceTag) {
-      sourceTag.textContent = "Offline Baseline Model";
-      sourceTag.className = "model-tag fallback-badge";
-    }
-  }
-
-  // Trigger Renders
-  renderForecastCalendar();
-  if (forecastSelDay >= activeForecastData.length) forecastSelDay = 0;
-  renderForecastDayStats(forecastSelDay);
-  renderForecastTempChart();
-  renderForecastRainChart();
-}
-
-function initForecastPage() {
-  loadForecastData(forecastCityKey);
-}
-
-function renderForecastCalendar() {
-  const container = document.getElementById("forecast-calendar");
-  if (!container) return;
-
-  const dataSrc = activeForecastData || FORECAST_7DAY_EXTENDED;
-  // If activeForecastData exists, we do not apply city offsets because they are already baked into the live coordinates fetch.
-  const isLive = !!activeForecastData;
-  const off = isLive ? { max: 0, min: 0, rain: 0 } : (CITY_FORECAST_DATA[forecastCityKey]?.offsets || { max: 0, min: 0, rain: 0 });
-
-  container.innerHTML = dataSrc.map((day, i) => {
-    const adjMax = +(day.max_temp + off.max).toFixed(1);
-    const adjRain = Math.max(0, +(day.rainfall + off.rain).toFixed(1));
-    const cond = getConditionFromData(adjMax, adjRain);
-    const isToday = i === 0;
-
-    return `
-      <div class="forecast-day-cell ${cond.bgClass} ${i === forecastSelDay ? "selected" : ""}"
-           data-day="${i}" id="fdc-${i}" onclick="selectForecastDay(${i})">
-        <div class="fdc-weekday">${isToday ? "TODAY" : day.date.toLocaleDateString("en-IN", { weekday: "short" }).toUpperCase()}</div>
-        <div class="fdc-day">${day.date.getDate()}</div>
-        <div class="fdc-icon">${cond.icon}</div>
-        <div class="fdc-month">${day.date.toLocaleDateString("en-IN", { month: "short" })}</div>
-        <div class="fdc-temp">${adjMax}° / ${+(day.min_temp + (off.min || 0)).toFixed(1)}°</div>
-      </div>
-    `;
-  }).join("");
-}
-
-function selectForecastDay(idx) {
-  forecastSelDay = idx;
-
-  // Update selected cell
-  document.querySelectorAll(".forecast-day-cell").forEach((el, i) => {
-    el.classList.toggle("selected", i === idx);
-  });
-
-  renderForecastDayStats(idx);
-
-  // Update the map's forecast-date to that day
-  const dataSrc = activeForecastData || FORECAST_7DAY_EXTENDED;
-  if (dataSrc[idx]) {
-    const dayISO = dataSrc[idx].dateISO;
-    const fdInput = document.getElementById("forecast-date");
-    if (fdInput) {
-      fdInput.value = dayISO;
-      fdInput.dispatchEvent(new Event("change"));
-    }
-  }
-}
-
-function renderForecastDayStats(idx) {
-  const dataSrc = activeForecastData || FORECAST_7DAY_EXTENDED;
-  const day = dataSrc[idx];
-  if (!day) return;
-
-  const isLive = !!activeForecastData;
-  const off = isLive ? { max: 0, min: 0, rain: 0, hum: 0 } : (CITY_FORECAST_DATA[forecastCityKey]?.offsets || { max: 0, min: 0, rain: 0, hum: 0 });
-  const adjMax = +(day.max_temp + off.max).toFixed(1);
-  const adjMin = +(day.min_temp + (off.min || 0)).toFixed(1);
-  const adjRain = Math.max(0, +(day.rainfall + off.rain).toFixed(1));
-  const adjHum = Math.max(0, Math.min(100, day.humidity + (off.hum || 0)));
-  const cond = getConditionFromData(adjMax, adjRain);
-
-  // Selected header
-  setText("fc-sel-icon", cond.icon);
-  setText("fc-sel-label", day.dateLabel);
-  setText("fc-sel-cond", cond.label + " — " + day.date.toLocaleDateString("en-IN", { weekday: "long", month: "long", day: "numeric" }));
-  setText("fc-city-desc", CITY_FORECAST_DATA[forecastCityKey]?.desc || "");
-
-  // KPIs
-  setText("fc-max-val", `${adjMax}°C`);
-  setText("fc-min-val", `${adjMin}°C`);
-  setText("fc-rain-val", `${adjRain} mm`);
-  setText("fc-hum-val", `${adjHum}%`);
-}
-
-function renderForecastTempChart() {
-  const ctx = document.getElementById("forecastTempChart");
-  if (!ctx) return;
-  if (forecastTempChartInst) { forecastTempChartInst.destroy(); forecastTempChartInst = null; }
-
-  const dataSrc = activeForecastData || FORECAST_7DAY_EXTENDED;
-  const isLive = !!activeForecastData;
-  const off = isLive ? { max: 0, min: 0, rain: 0 } : (CITY_FORECAST_DATA[forecastCityKey]?.offsets || { max: 0, min: 0, rain: 0 });
-  const labels = dataSrc.map(d => d.dateLabel);
-  const maxData = dataSrc.map(d => +(d.max_temp + off.max).toFixed(1));
-  const minData = dataSrc.map(d => +(d.min_temp + (off.min || 0)).toFixed(1));
-  const yBounds = typeof computeTempYBounds === "function"
-    ? computeTempYBounds(maxData, minData)
-    : { min: Math.floor(Math.min(...minData) - 3), max: Math.ceil(Math.max(...maxData) + 3) };
-
-  forecastTempChartInst = new Chart(ctx, {
-    type: "line",
-    data: {
-      labels,
-      datasets: [
-        {
-          label: "Max Temp (°C)",
-          data: maxData,
-          borderColor: "#ef4444",
-          backgroundColor: "rgba(239,68,68,0.10)",
-          pointBackgroundColor: "#ef4444",
-          pointRadius: 4, pointHoverRadius: 6, borderWidth: 2.5, tension: 0.35, fill: true
-        },
-        {
-          label: "Min Temp (°C)",
-          data: minData,
-          borderColor: "#0284c7",
-          backgroundColor: "rgba(2,132,199,0.08)",
-          pointBackgroundColor: "#0284c7",
-          pointRadius: 4, pointHoverRadius: 6, borderWidth: 2, tension: 0.35, fill: true
-        }
-      ]
-    },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      animation: false,
-      plugins: {
-        legend: { labels: { color: "#475569", font: { family: "Inter", size: 11 }, boxWidth: 10 } },
-        tooltip: { backgroundColor: "#ffffff", borderColor: "#cbd5e1", borderWidth: 1, titleColor: "#0284c7", bodyColor: "#0f172a", padding: 10, cornerRadius: 8 }
-      },
-      scales: {
-        x: { ticks: { color: "#64748b", font: { size: 10 } }, grid: { color: "rgba(148,163,184,0.18)" } },
-        y: {
-          min: yBounds.min,
-          max: yBounds.max,
-          ticks: {
-            color: "#64748b",
-            font: { size: 10 },
-            stepSize: Math.max(2, Math.ceil((yBounds.max - yBounds.min) / 6 / 2) * 2)
-          },
-          grid: { color: "rgba(148,163,184,0.18)" },
-          title: { display: true, text: "Temp (°C)", color: "#475569", font: { size: 10 } }
-        }
-      }
-    }
-  });
-}
-
-function renderForecastRainChart() {
-  const ctx = document.getElementById("forecastRainChart");
-  if (!ctx) return;
-  if (forecastRainChartInst) { forecastRainChartInst.destroy(); forecastRainChartInst = null; }
-
-  const dataSrc = activeForecastData || FORECAST_7DAY_EXTENDED;
-  const isLive = !!activeForecastData;
-  const off = isLive ? { max: 0, min: 0, rain: 0 } : (CITY_FORECAST_DATA[forecastCityKey]?.offsets || { max: 0, min: 0, rain: 0 });
-  const labels = dataSrc.map(d => d.dateLabel);
-  const rainData = dataSrc.map(d => Math.max(0, +(d.rainfall + off.rain).toFixed(1)));
-
-  const barColors = rainData.map(v =>
-    v === 0 ? "rgba(74,96,128,0.4)" :
-      v < 10 ? "rgba(0,229,204,0.5)" :
-        v < 40 ? "rgba(0,212,255,0.65)" :
-          v < 80 ? "rgba(59,130,246,0.75)" :
-            "rgba(124,58,237,0.85)"
-  );
-
-  forecastRainChartInst = new Chart(ctx, {
-    type: "bar",
-    data: {
-      labels,
-      datasets: [{
-        label: "Rainfall (mm)",
-        data: rainData,
-        backgroundColor: barColors,
-        borderColor: rainData.map(v => v > 0 ? "#00d4ff" : "transparent"),
-        borderWidth: 1,
-        borderRadius: 4,
-        borderSkipped: false
-      }]
-    },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      animation: { duration: 600 },
-      plugins: {
-        legend: { labels: { color: "#8ba3c7", font: { family: "Inter", size: 11 }, boxWidth: 10 } },
-        tooltip: {
-          backgroundColor: "#111c35", borderColor: "rgba(0,212,255,0.25)", borderWidth: 1, titleColor: "#00d4ff", bodyColor: "#e8f4ff", padding: 10, cornerRadius: 8,
-          callbacks: { label: ctx => ` ${ctx.parsed.y} mm${ctx.parsed.y === 0 ? " — Dry day" : ""}` }
-        }
-      },
-      scales: {
-        x: { ticks: { color: "#8ba3c7", font: { size: 10 } }, grid: { color: "rgba(0,212,255,0.05)" } },
-        y: { min: 0, ticks: { color: "#8ba3c7", font: { size: 10 } }, grid: { color: "rgba(0,212,255,0.05)" }, title: { display: true, text: "Rainfall (mm)", color: "#4a6080", font: { size: 9 } } }
-      }
-    }
-  });
-}
-
-// ══════════════════════════════════════════
-// DYNAMIC 7-DAY MODEL PREDICTION ALERTS ENGINE
-// ══════════════════════════════════════════
 let alertFilterState = "all";
 let alertSearchQuery = "";
 
 // State mapping to LightGBM/XGBoost 7-day prediction models & offsets
 const STATE_MODEL_MAP = {
-  "Gujarat":           { cityKey: "ahmedabad",   name: "Gujarat",                off: { max: -5.0, min: 0.5, rain: 8.0 } },
-  "Maharashtra":       { cityKey: "mumbai",      name: "Maharashtra",            off: { max: -8.0, min: 0.0, rain: 55.0 } },
-  "Rajasthan":         { cityKey: "jaipur",      name: "Rajasthan",              off: { max: 4.0,  min: 1.0, rain: -15.0 } },
-  "NCT of Delhi":      { cityKey: "delhi",       name: "NCT of Delhi",           off: { max: 3.0,  min: 1.5, rain: -5.0 } },
-  "West Bengal":       { cityKey: "kolkata",     name: "West Bengal",            off: { max: -4.0, min: 0.5, rain: 35.0 } },
-  "Orissa":            { cityKey: "bhubaneswar", name: "Odisha",                 off: { max: -5.0, min: 0.0, rain: 45.0 } },
-  "Karnataka":         { cityKey: "bengaluru",   name: "Karnataka",              off: { max: -7.0, min: -3.0, rain: 22.0 } },
-  "Tamil Nadu":        { cityKey: "chennai",     name: "Tamil Nadu",             off: { max: -3.0, min: 1.0, rain: 15.0 } },
-  "Kerala":            { cityKey: "mumbai",      name: "Kerala",                 off: { max: -9.0, min: -2.0, rain: 75.0 } },
-  "Assam":             { cityKey: "kolkata",     name: "Assam",                  off: { max: -7.0, min: -3.0, rain: 85.0 } },
-  "Meghalaya":         { cityKey: "kolkata",     name: "Meghalaya",              off: { max: -12.0, min: -6.0, rain: 95.0 } },
-  "Jammu & Kashmir":   { cityKey: "all",         name: "Jammu & Kashmir",        off: { max: -16.0, min: -16.0, rain: -10.0 } },
-  "Himachal Pradesh":  { cityKey: "all",         name: "Himachal Pradesh",       off: { max: -12.0, min: -12.0, rain: 15.0 } },
-  "Uttarakhand":       { cityKey: "delhi",       name: "Uttarakhand",            off: { max: -8.0, min: -8.0, rain: 25.0 } },
-  "Punjab":            { cityKey: "delhi",       name: "Punjab",                 off: { max: 2.0,  min: 1.0, rain: -8.0 } },
-  "Haryana":           { cityKey: "delhi",       name: "Haryana",                off: { max: 2.5,  min: 1.2, rain: -6.0 } },
-  "Uttar Pradesh":     { cityKey: "delhi",       name: "Uttar Pradesh",          off: { max: 1.0,  min: 0.5, rain: 12.0 } },
-  "Bihar":             { cityKey: "kolkata",     name: "Bihar",                  off: { max: 0.0,  min: 0.0, rain: 20.0 } },
-  "Jharkhand":         { cityKey: "kolkata",     name: "Jharkhand",              off: { max: -2.0, min: -1.0, rain: 28.0 } },
-  "Madhya Pradesh":    { cityKey: "ahmedabad",   name: "Madhya Pradesh",         off: { max: 1.5,  min: 0.5, rain: 5.0 } },
-  "Chhattisgarh":      { cityKey: "bhubaneswar", name: "Chhattisgarh",           off: { max: -1.0, min: -0.5, rain: 30.0 } },
-  "Goa":               { cityKey: "mumbai",      name: "Goa",                    off: { max: -7.0, min: -1.0, rain: 65.0 } },
-  "Andhra Pradesh":    { cityKey: "chennai",     name: "Andhra Pradesh",         off: { max: 1.0,  min: 0.0, rain: 18.0 } },
-  "Telangana":         { cityKey: "bengaluru",   name: "Telangana",              off: { max: 2.0,  min: 0.5, rain: 8.0 } }
+  "Gujarat": { cityKey: "ahmedabad", name: "Gujarat", off: { max: -5.0, min: 0.5, rain: 8.0 } },
+  "Maharashtra": { cityKey: "mumbai", name: "Maharashtra", off: { max: -8.0, min: 0.0, rain: 55.0 } },
+  "Rajasthan": { cityKey: "jaipur", name: "Rajasthan", off: { max: 4.0, min: 1.0, rain: -15.0 } },
+  "NCT of Delhi": { cityKey: "delhi", name: "NCT of Delhi", off: { max: 3.0, min: 1.5, rain: -5.0 } },
+  "West Bengal": { cityKey: "kolkata", name: "West Bengal", off: { max: -4.0, min: 0.5, rain: 35.0 } },
+  "Orissa": { cityKey: "bhubaneswar", name: "Odisha", off: { max: -5.0, min: 0.0, rain: 45.0 } },
+  "Karnataka": { cityKey: "bengaluru", name: "Karnataka", off: { max: -7.0, min: -3.0, rain: 22.0 } },
+  "Tamil Nadu": { cityKey: "chennai", name: "Tamil Nadu", off: { max: -3.0, min: 1.0, rain: 15.0 } },
+  "Kerala": { cityKey: "mumbai", name: "Kerala", off: { max: -9.0, min: -2.0, rain: 75.0 } },
+  "Assam": { cityKey: "kolkata", name: "Assam", off: { max: -7.0, min: -3.0, rain: 85.0 } },
+  "Meghalaya": { cityKey: "kolkata", name: "Meghalaya", off: { max: -12.0, min: -6.0, rain: 95.0 } },
+  "Jammu & Kashmir": { cityKey: "all", name: "Jammu & Kashmir", off: { max: -16.0, min: -16.0, rain: -10.0 } },
+  "Himachal Pradesh": { cityKey: "all", name: "Himachal Pradesh", off: { max: -12.0, min: -12.0, rain: 15.0 } },
+  "Uttarakhand": { cityKey: "delhi", name: "Uttarakhand", off: { max: -8.0, min: -8.0, rain: 25.0 } },
+  "Punjab": { cityKey: "delhi", name: "Punjab", off: { max: 2.0, min: 1.0, rain: -8.0 } },
+  "Haryana": { cityKey: "delhi", name: "Haryana", off: { max: 2.5, min: 1.2, rain: -6.0 } },
+  "Uttar Pradesh": { cityKey: "delhi", name: "Uttar Pradesh", off: { max: 1.0, min: 0.5, rain: 12.0 } },
+  "Bihar": { cityKey: "kolkata", name: "Bihar", off: { max: 0.0, min: 0.0, rain: 20.0 } },
+  "Jharkhand": { cityKey: "kolkata", name: "Jharkhand", off: { max: -2.0, min: -1.0, rain: 28.0 } },
+  "Madhya Pradesh": { cityKey: "ahmedabad", name: "Madhya Pradesh", off: { max: 1.5, min: 0.5, rain: 5.0 } },
+  "Chhattisgarh": { cityKey: "bhubaneswar", name: "Chhattisgarh", off: { max: -1.0, min: -0.5, rain: 30.0 } },
+  "Goa": { cityKey: "mumbai", name: "Goa", off: { max: -7.0, min: -1.0, rain: 65.0 } },
+  "Andhra Pradesh": { cityKey: "chennai", name: "Andhra Pradesh", off: { max: 1.0, min: 0.0, rain: 18.0 } },
+  "Telangana": { cityKey: "bengaluru", name: "Telangana", off: { max: 2.0, min: 0.5, rain: 8.0 } }
 };
 
 function getRealTimeStateAlerts() {
@@ -981,9 +535,7 @@ function getRealTimeStateAlerts() {
   let idCount = 1;
 
   // Use 7-day model forecast dataset
-  const baseForecast = (typeof activeForecastData !== "undefined" && activeForecastData)
-    ? activeForecastData
-    : (typeof FORECAST_7DAY_EXTENDED !== "undefined" ? FORECAST_7DAY_EXTENDED : []);
+  const baseForecast = FORECAST_7DAY_EXTENDED;
 
   if (!baseForecast || baseForecast.length === 0) return [];
 
@@ -1296,15 +848,15 @@ function renderReportData(cityKey, dateISO) {
   const values = (typeof getCityModelValues === "function")
     ? getCityModelValues(cityKey)
     : (() => {
-        const off = CITY_FORECAST_DATA[cityKey]?.offsets || { max: 0, min: 0, rain: 0, hum: 0 };
-        const s = CLIMATE_DATA.all_india_summary;
-        return {
-          maxTemp: +(s.max_temp + off.max).toFixed(1),
-          minTemp: +(s.min_temp + (off.min || 0)).toFixed(1),
-          rainfall: Math.max(0, +(s.rainfall_24h + off.rain).toFixed(1)),
-          humidity: Math.max(0, Math.min(100, s.humidity + (off.hum || 0)))
-        };
-      })();
+      const off = CITY_FORECAST_DATA[cityKey]?.offsets || { max: 0, min: 0, rain: 0, hum: 0 };
+      const s = CLIMATE_DATA.all_india_summary;
+      return {
+        maxTemp: +(s.max_temp + off.max).toFixed(1),
+        minTemp: +(s.min_temp + (off.min || 0)).toFixed(1),
+        rainfall: Math.max(0, +(s.rainfall_24h + off.rain).toFixed(1)),
+        humidity: Math.max(0, Math.min(100, s.humidity + (off.hum || 0)))
+      };
+    })();
 
   const day0 = FORECAST_7DAY_EXTENDED[0];
   const adjMax = values.maxTemp;
@@ -1437,15 +989,15 @@ function downloadReportPDF() {
     const values = (typeof getCityModelValues === "function")
       ? getCityModelValues(reportCityKey)
       : (() => {
-          const off = CITY_FORECAST_DATA[reportCityKey]?.offsets || { max: 0, min: 0, rain: 0, hum: 0 };
-          const s = CLIMATE_DATA.all_india_summary;
-          return {
-            maxTemp: +(s.max_temp + off.max).toFixed(1),
-            minTemp: +(s.min_temp + (off.min || 0)).toFixed(1),
-            rainfall: Math.max(0, +(s.rainfall_24h + off.rain).toFixed(1)),
-            humidity: Math.max(0, Math.min(100, s.humidity + (off.hum || 0)))
-          };
-        })();
+        const off = CITY_FORECAST_DATA[reportCityKey]?.offsets || { max: 0, min: 0, rain: 0, hum: 0 };
+        const s = CLIMATE_DATA.all_india_summary;
+        return {
+          maxTemp: +(s.max_temp + off.max).toFixed(1),
+          minTemp: +(s.min_temp + (off.min || 0)).toFixed(1),
+          rainfall: Math.max(0, +(s.rainfall_24h + off.rain).toFixed(1)),
+          humidity: Math.max(0, Math.min(100, s.humidity + (off.hum || 0)))
+        };
+      })();
 
     const adjMax = values.maxTemp;
     const adjMin = values.minTemp;
@@ -1557,9 +1109,9 @@ async function loadWhatIfData(cityKey, dateStr) {
     sourceTag.className = "model-tag loading";
   }
 
-  const info = REGION_INFO[cityKey];
+  const info = (typeof getRegionMeta === "function" ? getRegionMeta(cityKey) : null) || MASTER_CITIES[cityKey] || REGION_INFO[cityKey];
   const lat = info ? info.lat : 22.5;
-  const lon = info ? info.lon : 82.0;
+  const lon = info ? info.lon : 79.0;
 
   let liveDay = null;
   whatifLive7Day = [];
@@ -2016,7 +1568,7 @@ function quantile(arr, q) {
 }
 
 function runPairedEnsemble(params) {
-  const info = REGION_INFO[whatifCityKey];
+  const info = (typeof getRegionMeta === "function" ? getRegionMeta(whatifCityKey) : null) || MASTER_CITIES[whatifCityKey] || REGION_INFO[whatifCityKey];
   const latDeg = info ? info.lat : 22.5;
   const isCoastal = ["mumbai", "chennai", "kolkata", "bhubaneswar"].includes(whatifCityKey);
 
@@ -2348,14 +1900,12 @@ function restoreLiveBaselineMap() {
       }
     });
   }
-  if (typeof buildChoropleth === "function") buildChoropleth();
-  if (typeof drawHeatmap === "function") drawHeatmap();
-  if (typeof buildWeatherEffects === "function") buildWeatherEffects();
-  if (typeof updateKPIsForRegion === "function") updateKPIsForRegion(whatifCityKey);
+  updateWeatherMapMode();
 }
 
 function toggleWhatIfMapMode(mode) {
   whatifMapMode = mode;
+  updateWeatherMapMode();
   const liveBtn = document.getElementById("whatif-map-live-btn");
   const simBtn = document.getElementById("whatif-map-sim-btn");
 
@@ -2532,8 +2082,6 @@ function initPredictionPage() {
 
 function onPredictionCityChange(city) {
   predictionCityKey = city;
-  const master = document.getElementById("region-select");
-  if (master) { master.value = city; master.dispatchEvent(new Event("change")); }
   loadPredictionData(city);
 }
 
@@ -2571,7 +2119,7 @@ async function tryLoadPrecomputedClimateJSON() {
         precomputedClimateJSON = await res.json();
         return precomputedClimateJSON;
       }
-    } catch (_) {}
+    } catch (_) { }
   }
   return null;
 }
@@ -2648,9 +2196,9 @@ async function loadPredictionData(cityKey) {
   }
 
   // 2. Live Multi-Model CMIP6 Fetch from Open-Meteo Climate API
-  const info = REGION_INFO[cityKey];
+  const info = (typeof getRegionMeta === "function" ? getRegionMeta(cityKey) : null) || MASTER_CITIES[cityKey] || REGION_INFO[cityKey];
   const lat = info ? info.lat : 22.5;
-  const lon = info ? info.lon : 82.0;
+  const lon = info ? info.lon : 79.0;
   const isCoastal = ["mumbai", "chennai", "kolkata", "bhubaneswar"].includes(cityKey);
   const hotThresh = isCoastal ? 37 : 40;
   const models = ["EC_Earth3P_HR", "CMCC_CM2_VHR4", "FGOALS_f3_H", "MRI_AGCM3_2_S"];

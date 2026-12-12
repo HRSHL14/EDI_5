@@ -10,13 +10,13 @@ start "" "http://localhost:8765"
 
 where python >nul 2>nul
 if %errorlevel%==0 (
-    python -m http.server 8765
+    python ..\server.py
     exit /b
 )
 
 where py >nul 2>nul
 if %errorlevel%==0 (
-    py -m http.server 8765
+    py ..\server.py
     exit /b
 )
 
